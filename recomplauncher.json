@@ -22,7 +22,8 @@
     "opens": "game",
     "program": [
       "EchoRecomp-v0.5.0-x86_64.AppImage",
-      "echo_recomp"
+      "echo_recomp",
+      "echo_recomp.exe"
     ],
     "args": [
       "--game",
@@ -35,7 +36,8 @@
   "prepare": {
     "program": [
       "EchoRecomp-v0.5.0-x86_64.AppImage",
-      "echo_recomp"
+      "echo_recomp",
+      "echo_recomp.exe"
     ],
     "args": [
       "--prepare",
@@ -45,9 +47,9 @@
     "env": {
       "NIER_DATA": "{data}"
     },
-    "label": "Build game library (libecho_game.so)",
+    "label": "Build game library",
     "done": [
-      "{data}/libecho_game.so"
+      "{data}/libecho_game.abi"
     ]
   },
   "saves": [

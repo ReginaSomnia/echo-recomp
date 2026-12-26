@@ -62,6 +62,14 @@ jobs:
           cmake --build build --target echo_recomp -j"$(nproc)"
           ls -lh build/echo_recomp
 
+      - name: Run self-checks
+        run: |
+          cmake --build build --target plat_test hle_test hle_libc_test hle_fs_test
+          build/plat_test
+          build/hle_test
+          build/hle_libc_test
+          build/hle_fs_test "build/fs test"
+
       - name: Package AppImage
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then
@@ -89,3 +97,89 @@ jobs:
           files: |
             build/dist/*.AppImage
             recomplauncher.json
+
+  windows-x64:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep LF line endings (shell scripts and patches)
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            git patch
+            mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-sdl2-compat mingw-w64-clang-x86_64-ffmpeg
+            mingw-w64-clang-x86_64-vulkan-headers mingw-w64-clang-x86_64-vulkan-loader
+            mingw-w64-clang-x86_64-spirv-tools mingw-w64-clang-x86_64-opus mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-luajit
+            mingw-w64-clang-x86_64-ntldd
+            mingw-w64-clang-x86_64-python mingw-w64-clang-x86_64-python-pip
+
+      - name: Cache third-party deps
+        uses: actions/cache@v6
+        with:
+          path: third_party
+          key: third-party-windows-${{ hashFiles('tools/setup.sh', 'tools/patches/*.patch') }}
+
+      - name: Fetch third-party shader recompiler deps
+        run: ./tools/setup.sh
+
+      - name: Fetch Dear ImGui
+        run: |
+          if [ ! -d third_party/imgui ]; then
+            git clone --depth 1 --branch v1.91.9 https://github.com/ocornut/imgui.git third_party/imgui
+          fi
+
+      - name: Build host runtime (echo_recomp.exe)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target echo_recomp plat_test hle_test hle_libc_test hle_fs_test launcher_build_test
+          ls -lh build/echo_recomp.exe
+
+      - name: Run self-checks
+        run: |
+          build/plat_test
+          build/hle_test
+          build/hle_libc_test
+          build/hle_fs_test "build/fs test"
+          root="$(cygpath -m "$PWD")"
+          build/launcher_build_test "$root" "$root/build/lib/libecho_recomp.dll.a" "$root/build/launcher test"
+
+      - name: Package zip
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version || 'dev' }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            VERSION="$REF_NAME"
+          else
+            VERSION="$INPUT_VERSION"
+          fi
+          ./tools/windows/package.sh "$VERSION"
+          ls -lh build/dist/*.zip
+
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: EchoRecomp-windows-x64
+          path: build/dist/*.zip
+
+      - name: Attach zip to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          files: |
+            build/dist/*.zip

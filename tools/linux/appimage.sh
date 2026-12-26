@@ -46,7 +46,9 @@ fi
 # Ship the generator scripts and minimal headers (no game files or generated C sources)
 cp -a "$ROOT/tools" "$APPDIR/usr/share/echo-recomp/tools"
 rm -rf "$APPDIR/usr/share/echo-recomp/tools/__pycache__" \
-       "$APPDIR/usr/share/echo-recomp/tools/linux"
+       "$APPDIR/usr/share/echo-recomp/tools/linux" \
+       "$APPDIR/usr/share/echo-recomp/tools/windows" \
+       "$APPDIR/usr/share/echo-recomp/tools/tests"
 mkdir -p "$APPDIR/usr/share/echo-recomp/runtime/src"
 cp -a "$ROOT"/runtime/src/*.h "$APPDIR/usr/share/echo-recomp/runtime/src/"
 cp -a "$ROOT/CMakeLists.txt" "$APPDIR/usr/share/echo-recomp/CMakeLists.txt"
