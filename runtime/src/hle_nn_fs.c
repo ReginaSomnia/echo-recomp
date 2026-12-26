@@ -8,6 +8,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+// The game's data files go past 2 GB, and every read and write offset here is an off_t.
+_Static_assert(sizeof(off_t) == 8, "off_t has to be 64 bits (_FILE_OFFSET_BITS=64)");
+
 #define MAX_MODS 64
 
 typedef struct {
@@ -412,10 +415,10 @@ HLE_FUNC("_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE", hle_fs_get_file_size) {
     int64_t *out_sz = (int64_t *)(uintptr_t)c->x[0];
     FILE *f = (FILE *)(uintptr_t)c->x[1];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
-    long cur = ftell(f);
-    fseek(f, 0, SEEK_END);
-    *out_sz = (int64_t)ftell(f);
-    fseek(f, cur, SEEK_SET);
+    off_t cur = ftello(f);
+    fseeko(f, 0, SEEK_END);
+    *out_sz = (int64_t)ftello(f);
+    fseeko(f, cur, SEEK_SET);
     c->x[0] = RES_OK;
 }
 
@@ -425,7 +428,7 @@ HLE_FUNC("_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm", hle_fs_read_file_3) {
     void *dst = (void *)(uintptr_t)c->x[2];
     size_t sz = (size_t)c->x[3];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
-    fseek(f, (long)off, SEEK_SET);
+    fseeko(f, (off_t)off, SEEK_SET);
     (void)fread(dst, 1, sz, f);
     c->x[0] = RES_OK;
 }
@@ -437,7 +440,7 @@ HLE_FUNC("_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm", hle_fs_read_file_4) {
     void *dst = (void *)(uintptr_t)c->x[3];
     size_t sz = (size_t)c->x[4];
     if (!f) { c->x[0] = MAKE_RESULT(2, 1); return; }
-    fseek(f, (long)off, SEEK_SET);
+    fseeko(f, (off_t)off, SEEK_SET);
     *out_read = (uint64_t)fread(dst, 1, sz, f);
     c->x[0] = RES_OK;
 }

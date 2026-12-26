@@ -115,15 +115,16 @@ HLE_FUNC("__assert_fail", hle_assert_fail) {
 }
 HLE_FUNC("exit", hle_exit) { LOG("[hle] guest called exit(%d)\n", (int)c->x[0]); exit((int)c->x[0]); }
 
+// The game's long is 64 bits. The host's isn't everywhere (Windows), so these go through the long long versions.
 HLE_FUNC("strtol", hle_strtol) {
     char *end = NULL;
-    long v = strtol((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
+    long long v = strtoll((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
     if (c->x[1]) ST64(c->x[1], (uint64_t)(uintptr_t)end);
     c->x[0] = (uint64_t)(int64_t)v;
 }
 HLE_FUNC("strtoul", hle_strtoul) {
     char *end = NULL;
-    unsigned long v = strtoul((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
+    unsigned long long v = strtoull((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
     if (c->x[1]) ST64(c->x[1], (uint64_t)(uintptr_t)end);
     c->x[0] = (uint64_t)v;
 }
@@ -140,7 +141,7 @@ HLE_FUNC("strtoull", hle_strtoull) {
     c->x[0] = (uint64_t)v;
 }
 HLE_FUNC("atoi", hle_atoi) { c->x[0] = (uint64_t)(int64_t)atoi((const char *)(uintptr_t)c->x[0]); }
-HLE_FUNC("atol", hle_atol) { c->x[0] = (uint64_t)(int64_t)atol((const char *)(uintptr_t)c->x[0]); }
+HLE_FUNC("atol", hle_atol) { c->x[0] = (uint64_t)(int64_t)atoll((const char *)(uintptr_t)c->x[0]); }
 HLE_FUNC("srand", hle_srand) { srand((unsigned int)c->x[0]); }
 HLE_FUNC("rand", hle_rand) { c->x[0] = (uint64_t)(int64_t)rand(); }
 
@@ -392,6 +393,7 @@ static int aa64_format(char *dst, size_t n, const char *fmt, Aa64FmtArgs *a) {
             }
         }
         int is_64 = 0;
+        size_t length_at = slen;
         while ((*p == 'l' || *p == 'h' || *p == 'j' || *p == 'z' || *p == 't' || *p == 'L') && slen < sizeof(spec) - 4) {
             if (*p == 'l' || *p == 'j' || *p == 'z' || *p == 't') is_64 = 1;
             spec[slen++] = *p++;
@@ -404,6 +406,13 @@ static int aa64_format(char *dst, size_t n, const char *fmt, Aa64FmtArgs *a) {
             break;
         }
         char conv = *p++;
+        // Integers are handed to snprintf as long long, so the length says ll: the game's l, j, z and t are
+        // all 64 bits, the host's l isn't everywhere.
+        if (is_64 && strchr("diouxX", conv)) {
+            slen = length_at;
+            spec[slen++] = 'l';
+            spec[slen++] = 'l';
+        }
         spec[slen++] = conv;
         spec[slen] = '\0';
 

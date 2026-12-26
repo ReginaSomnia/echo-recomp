@@ -135,3 +135,15 @@ endif()
 # Same for the table of HLE functions: cmake --build build --target hle_test && build/hle_test
 add_executable(hle_test EXCLUDE_FROM_ALL tools/tests/hle_test.c tools/tests/hle_test_other.c runtime/src/hle_registry.c)
 target_include_directories(hle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+
+# And for the libc functions handed to the game, whose long is 64 bits on every host:
+# cmake --build build --target hle_libc_test && build/hle_libc_test
+add_executable(hle_libc_test EXCLUDE_FROM_ALL
+    tools/tests/hle_libc_test.c runtime/src/hle_libc.c runtime/src/hle_registry.c ${PLAT_SOURCES})
+target_include_directories(hle_libc_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+target_link_libraries(hle_libc_test PRIVATE Threads::Threads)
+if(WIN32)
+    target_link_libraries(hle_libc_test PRIVATE psapi)
+else()
+    target_link_libraries(hle_libc_test PRIVATE m)
+endif()
