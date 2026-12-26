@@ -2,7 +2,7 @@
   <img src="tools/linux/echo-recomp.svg" alt="echo-recomp logo" width="128" height="128">
 </p>
 
-<h1 align="center">echo-recomp</h1>
+<h1 align="center">Echo Recomp</h1>
 
 <p align="center">
   Static recompilation runtime and toolchain (<strong>AArch64 → C → x86-64 Linux</strong>) for <em>Final Fantasy Resonance</em> (USA, Europe) <code>[0100606026F12000][v65536]</code>, Switch v1.0.1 (UE5).
