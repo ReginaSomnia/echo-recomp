@@ -431,7 +431,12 @@ class Module:
                 word, targets, _ = HOOKS[a]
                 w = struct.unpack_from('<I', self.nso.image, a - self.base)[0]
                 if w != word:
-                    raise ValueError(f'hook {a:#x}: instruction {w:#010x}, expected {word:#010x}')
+                    raise ValueError(
+                        f'hook {a:#x}: instruction {w:#010x}, expected {word:#010x}. '
+                        'Your exefs/main appears to be an unsupported game version or region '
+                        '(expected Final Fantasy Resonance USA/EU v1.0.1 '
+                        '[0100606026F12000][v65536], build ID 84e182f72ee1da4f477804bd05b54c15).'
+                    )
                 body = ' '.join(self.render_single(ins, a, jump, refs))
                 jumps = ' '.join(f'else if (h_ == {k + 2}) goto L_{t:x};' for k, t in enumerate(targets))
                 out.append(f'    {{ int h_ = rt_hook(c, {gaddr(a)}); if (h_ == 0) {{ {body} }} {jumps} }}'

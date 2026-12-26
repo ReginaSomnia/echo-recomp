@@ -76,6 +76,9 @@ def check_dependencies() -> list[tuple[str, bool, str]]:
     return items
 
 
+EXPECTED_MAIN_BUILD_ID = "84e182f72ee1da4f477804bd05b54c15"
+
+
 def validate_game_dir(game_dir: Path) -> tuple[bool, str]:
     if not game_dir.is_dir():
         return False, "Directory not found"
@@ -88,7 +91,21 @@ def validate_game_dir(game_dir: Path) -> tuple[bool, str]:
         missing.append("romfs/")
     if missing:
         return False, "Missing: " + ", ".join(missing)
-    return True, "Valid game directory (exefs/main, exefs/subsdk0, romfs/)"
+    try:
+        with (game_dir / "exefs" / "main").open("rb") as f:
+            hdr = f.read(0x60)
+    except OSError as exc:
+        return False, f"Could not read exefs/main: {exc}"
+    if len(hdr) < 0x60 or hdr[:4] != b"NSO0":
+        return False, "exefs/main is not a valid NSO0 binary (corrupted or still encrypted)"
+    got_id = hdr[0x40:0x50].hex()
+    if got_id != EXPECTED_MAIN_BUILD_ID:
+        return (
+            False,
+            f"Unsupported version/region (build ID {got_id}); "
+            "expected USA/EU v1.0.1 [0100606026F12000][v65536]",
+        )
+    return True, "Valid game directory (USA/EU v1.0.1)"
 
 
 def print_cli_check() -> int:

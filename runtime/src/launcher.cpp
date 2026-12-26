@@ -136,7 +136,37 @@ bool validate_game_dir(const std::string& dir, std::string& out_msg) {
         out_msg = "Game files incomplete (" + std::to_string(found) + "/3). Missing: " + missing;
         return false;
     }
-    out_msg = "Game files look good!";
+
+    // Verify exefs/main is a valid NSO0 matching the supported game build
+    // (Final Fantasy Resonance USA/EU [0100606026F12000][v65536], Switch v1.0.1).
+    static constexpr unsigned char kExpectedBuildId[16] = {
+        0x84, 0xe1, 0x82, 0xf7, 0x2e, 0xe1, 0xda, 0x4f,
+        0x47, 0x78, 0x04, 0xbd, 0x05, 0xb5, 0x4c, 0x15,
+    };
+    const std::string main_path = dir + "/exefs/main";
+    FILE* f = fopen(main_path.c_str(), "rb");
+    if (!f) {
+        out_msg = "Could not open exefs/main for reading.";
+        return false;
+    }
+    unsigned char hdr[0x60];
+    size_t got = fread(hdr, 1, sizeof(hdr), f);
+    fclose(f);
+    if (got < sizeof(hdr) || memcmp(hdr, "NSO0", 4) != 0) {
+        out_msg = "exefs/main is not a valid NSO0 binary (corrupted or still encrypted).";
+        return false;
+    }
+    if (memcmp(hdr + 0x40, kExpectedBuildId, sizeof(kExpectedBuildId)) != 0) {
+        char got_hex[33];
+        for (int i = 0; i < 16; ++i) {
+            snprintf(got_hex + i * 2, 3, "%02x", hdr[0x40 + i]);
+        }
+        out_msg = std::string("Unsupported game version or region (exefs/main build ID ") +
+                  got_hex + "). Expected USA/EU v1.0.1 [0100606026F12000][v65536].";
+        return false;
+    }
+
+    out_msg = "Game files look good (USA/EU v1.0.1)!";
     return true;
 }
 
