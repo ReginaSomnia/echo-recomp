@@ -1,8 +1,16 @@
-# echo-recomp
+<p align="center">
+  <img src="tools/linux/echo-recomp.svg" alt="echo-recomp logo" width="128" height="128">
+</p>
 
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<h1 align="center">echo-recomp</h1>
 
-Static recompilation runtime and toolchain (**AArch64 → C → x86-64 Linux**) for *Final Fantasy Resonance* (USA, Europe) `[0100606026F12000][v65536]`, Switch v1.0.1 (UE5).
+<p align="center">
+  Static recompilation runtime and toolchain (<strong>AArch64 → C → x86-64 Linux</strong>) for <em>Final Fantasy Resonance</em> (USA, Europe) <code>[0100606026F12000][v65536]</code>, Switch v1.0.1 (UE5).
+</p>
+
+<p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="44"></picture></a>
+</p>
 
 > **Supported Version:** Currently, only *Final Fantasy Resonance* **(USA, Europe)** `[0100606026F12000][v65536]` (Switch **v1.0.1**) is supported. Other regions/versions (such as Asia or v1.0.0) are not supported yet.
 >

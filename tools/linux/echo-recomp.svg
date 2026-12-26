@@ -1,16 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="echo-recomp logo">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
-      <stop offset="0%" stop-color="#1e273a"/>
-      <stop offset="100%" stop-color="#0b0e16"/>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#172033"/>
+      <stop offset="100%" stop-color="#0b0f19"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#f5c962" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#f0be5a" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#f0be5a" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ffd574"/>
+    <linearGradient id="border" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f5cb69" stop-opacity="0.68"/>
+      <stop offset="50%" stop-color="#b8892c" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#f0be5a" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffdc82"/>
       <stop offset="100%" stop-color="#c98f22"/>
     </linearGradient>
+    <linearGradient id="facetTL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe599"/>
+      <stop offset="100%" stop-color="#f4c55b"/>
+    </linearGradient>
+    <linearGradient id="facetBL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ecc058"/>
+      <stop offset="100%" stop-color="#d29c31"/>
+    </linearGradient>
+    <linearGradient id="facetTR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dea73b"/>
+      <stop offset="100%" stop-color="#bd8422"/>
+    </linearGradient>
+    <linearGradient id="facetBR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#b57d1e"/>
+      <stop offset="100%" stop-color="#8a5b12"/>
+    </linearGradient>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)" stroke="#33415c" stroke-width="4"/>
-  <circle cx="128" cy="128" r="78" fill="none" stroke="url(#gold)" stroke-width="6" opacity="0.35"/>
-  <circle cx="128" cy="128" r="56" fill="none" stroke="url(#gold)" stroke-width="8" opacity="0.7"/>
-  <polygon points="108,90 176,128 108,166" fill="url(#gold)"/>
+
+  <!-- Rounded-square dark slate badge -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)" stroke="url(#border)" stroke-width="3.5"/>
+
+  <!-- Soft inner ambient glow -->
+  <circle cx="128" cy="128" r="108" fill="url(#glow)"/>
+
+  <!-- Concentric echo / resonance rings -->
+  <circle cx="128" cy="128" r="96" fill="none" stroke="url(#ring)" stroke-width="2" opacity="0.20"/>
+  <circle cx="128" cy="128" r="80" fill="none" stroke="url(#ring)" stroke-width="3.5" opacity="0.38"/>
+
+  <!-- Subtle inner echo diamond outline -->
+  <polygon points="128,28 190,128 128,228 66,128" fill="none" stroke="#f5cb69" stroke-width="1.5" opacity="0.22"/>
+
+  <!-- Four-facet golden crystal diamond -->
+  <polygon points="128,46 128,128 78,128" fill="url(#facetTL)"/>
+  <polygon points="78,128 128,128 128,210" fill="url(#facetBL)"/>
+  <polygon points="128,46 178,128 128,128" fill="url(#facetTR)"/>
+  <polygon points="128,128 178,128 128,210" fill="url(#facetBR)"/>
+
+  <!-- Subtle facet crease lines -->
+  <line x1="128" y1="46" x2="128" y2="210" stroke="#fff2c2" stroke-width="1.4" opacity="0.48"/>
+  <line x1="78" y1="128" x2="178" y2="128" stroke="#fff2c2" stroke-width="1.1" opacity="0.30"/>
+
+  <!-- Crisp outer crystal highlight -->
+  <polygon points="128,46 178,128 128,210 78,128" fill="none" stroke="#ffebb0" stroke-width="2.2" stroke-linejoin="round" opacity="0.78"/>
 </svg>
