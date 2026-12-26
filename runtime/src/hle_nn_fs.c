@@ -54,6 +54,11 @@ static bool is_name_in_disabled_file(const char *name) {
     return found;
 }
 
+// False for a mod switched off in the F1 menu. By name, so the Lua loader can ask before the mod list is built.
+bool echo_fs_mod_name_enabled(const char *name) {
+    return !is_name_in_disabled_file(name);
+}
+
 static void save_disabled_mods_locked(void) {
     const char *data = getenv("NIER_DATA");
     if (data && data[0]) mkdir(data, 0755);

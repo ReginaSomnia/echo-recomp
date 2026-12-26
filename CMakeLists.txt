@@ -147,3 +147,9 @@ if(WIN32)
 else()
     target_link_libraries(hle_libc_test PRIVATE m)
 endif()
+
+# And for the list of disabled mods: cmake --build build --target hle_fs_test && build/hle_fs_test "build/fs test"
+add_executable(hle_fs_test EXCLUDE_FROM_ALL
+    tools/tests/hle_fs_test.c runtime/src/hle_nn_fs.c runtime/src/hle_registry.c)
+target_include_directories(hle_fs_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+target_link_libraries(hle_fs_test PRIVATE Threads::Threads)
