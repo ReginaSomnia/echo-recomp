@@ -68,6 +68,12 @@ set(IMGUI_SOURCES
     "${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp"
 )
 
+if(WIN32)
+    set(PLAT_SOURCES runtime/src/plat_win.c)
+else()
+    set(PLAT_SOURCES runtime/src/plat_posix.c)
+endif()
+
 add_executable(echo_recomp
     runtime/src/main.c
     runtime/src/loader.c
@@ -83,6 +89,7 @@ add_executable(echo_recomp
     runtime/src/niagara_vm.c
     runtime/src/ue4ss_mini.c
     runtime/src/nnsdk_compat.cpp
+    ${PLAT_SOURCES}
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
 )
@@ -102,11 +109,22 @@ target_link_libraries(echo_recomp PRIVATE
     ${SDL2_LIBRARIES}
     ${VULKAN_LIBRARIES}
     ${FFMPEG_LIBRARIES}
-    m
-    dl
 )
+if(WIN32)
+    target_link_libraries(echo_recomp PRIVATE psapi)
+else()
+    target_link_libraries(echo_recomp PRIVATE m dl)
+endif()
 if(LUAJIT_FOUND)
     target_compile_definitions(echo_recomp PRIVATE ECHO_HAVE_LUAJIT=1)
     target_include_directories(echo_recomp PRIVATE ${LUAJIT_INCLUDE_DIRS})
     target_link_libraries(echo_recomp PRIVATE ${LUAJIT_LIBRARIES})
+endif()
+
+# Small self-check of the platform layer: cmake --build build --target plat_test && build/plat_test
+add_executable(plat_test EXCLUDE_FROM_ALL tools/tests/plat_test.c ${PLAT_SOURCES})
+target_include_directories(plat_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+target_link_libraries(plat_test PRIVATE Threads::Threads)
+if(WIN32)
+    target_link_libraries(plat_test PRIVATE psapi)
 endif()

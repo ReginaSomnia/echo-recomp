@@ -1,4 +1,5 @@
 #include "hle.h"
+#include "plat.h"
 #include <langinfo.h>
 #include <locale.h>
 #include <math.h>
@@ -223,16 +224,21 @@ HLE_FUNC("ldexpf", hle_ldexpf) { set_f32(c, 0, ldexpf(get_f32(c, 0), (int)c->x[0
 HLE_FUNC("exp2f", hle_exp2f) { set_f32(c, 0, exp2f(get_f32(c, 0))); }
 HLE_FUNC("exp2", hle_exp2) { set_f64(c, 0, exp2(get_f64(c, 0))); }
 HLE_FUNC("_ZN2nn4diag6detail11NotNullImplEm", hle_diag_notnull) { c->x[0] = (c->x[0] != 0) ? 1ull : 0ull; }
-HLE_FUNC("multimedia_Alloc", hle_mm_alloc) { c->x[0] = (uint64_t)(uintptr_t)calloc(1, c->x[0] ? (size_t)c->x[0] : 1); }
+// These 4 share one heap (plat_aligned_*): the game frees and resizes the blocks of both Alloc and AllocAlign with
+// the same Free and Realloc, and not every host's free() takes an aligned block.
+HLE_FUNC("multimedia_Alloc", hle_mm_alloc) {
+    size_t sz = c->x[0] ? (size_t)c->x[0] : 1;
+    c->x[0] = (uint64_t)(uintptr_t)plat_aligned_zalloc(sz);
+}
 HLE_FUNC("multimedia_AllocAlign", hle_mm_alloc_align) {
     size_t sz = c->x[0] ? (size_t)c->x[0] : 16;
     size_t al = c->x[1] >= 16 ? (size_t)c->x[1] : 16;
-    void *p = NULL;
-    if (posix_memalign(&p, al, sz) == 0 && p) memset(p, 0, sz);
+    void *p = plat_aligned_alloc(al, sz);
+    if (p) memset(p, 0, sz);
     c->x[0] = (uint64_t)(uintptr_t)p;
 }
-HLE_FUNC("multimedia_Free", hle_mm_free) { free((void *)(uintptr_t)c->x[0]); }
-HLE_FUNC("multimedia_Realloc", hle_mm_realloc) { c->x[0] = (uint64_t)(uintptr_t)realloc((void *)(uintptr_t)c->x[0], c->x[1] ? (size_t)c->x[1] : 1); }
+HLE_FUNC("multimedia_Free", hle_mm_free) { plat_aligned_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("multimedia_Realloc", hle_mm_realloc) { c->x[0] = (uint64_t)(uintptr_t)plat_aligned_realloc((void *)(uintptr_t)c->x[0], c->x[1] ? (size_t)c->x[1] : 1); }
 HLE_FUNC("strncasecmp", hle_strncasecmp) {
     const char *s1 = (const char *)(uintptr_t)c->x[0];
     const char *s2 = (const char *)(uintptr_t)c->x[1];

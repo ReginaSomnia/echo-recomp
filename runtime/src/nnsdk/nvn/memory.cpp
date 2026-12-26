@@ -7,12 +7,10 @@
 // compartido, os_memory.cpp), así la CPU, las subidas del ejecutor y las texturas creadas en el pool virtual leen lo
 // que el juego escribe por el físico. Lo no mapeado se lee como ceros.
 
-#include <sys/mman.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <cstring>
 
+#include "plat.h"
 #include "nnsdk/watch.h"
 #include "nnsdk/nvn/commands.h"
 #include "nnsdk/nvn/nvn.h"
@@ -50,14 +48,13 @@ struct MappingRequest {
 static_assert(sizeof(MappingRequest) == 40);
 
 size_t page_size() {
-    static const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    static const size_t page = plat_page_size();
     return page;
 }
 
 // Ceros en [p, p + size): páginas anónimas nuevas (lo que hubiera mapeado deja de verse).
 bool map_zeros(void* p, size_t size) {
-    if (mmap(p, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED)
-        return false;
+    if (!plat_mem_zero(p, size)) return false;
     nnsdk::watch::virtual_mapped(reinterpret_cast<uintptr_t>(p), size, 0);
     return true;
 }
@@ -87,8 +84,8 @@ nvn::Boolean nvnMemoryPoolInitialize(void* pool, const MemoryPoolBuilder* b) {
     // Virtual (o sin memoria, que en NVN solo vale para los virtuales): direcciones propias, a cero hasta MapVirtual.
     if ((b->flags & nvn::kPoolFlagVirtual) || (!storage && b->size)) {
         const size_t size = (b->size + page_size() - 1) & ~(page_size() - 1);
-        void* p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (p == MAP_FAILED) {
+        void* p = plat_mem_alloc_lazy(size);
+        if (!p) {
             NVN_LOG("memory pool virtual %p de %zu MB: sin direcciones\n", pool, b->size >> 20);
             return 0;
         }
@@ -125,7 +122,7 @@ void nvnMemoryPoolFinalize(void* pool) {
     if (std::unique_ptr<nvn::MemoryPool> p = nvn::g_memory_pools.take(pool); p && p->reserved) {
         // Lo que ya está grabado puede seguir leyendo de sus direcciones (subidas de texturas): primero que acabe.
         nvn::wait_idle();
-        munmap(p->storage, (p->size + page_size() - 1) & ~(page_size() - 1));
+        plat_mem_release(p->storage, (p->size + page_size() - 1) & ~(page_size() - 1));
     }
 }
 

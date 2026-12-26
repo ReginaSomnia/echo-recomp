@@ -22,6 +22,7 @@
 #include "nnsdk/nvn/flags.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/runtime.h"
+#include "../../plat.h"
 #include "../../ui_theme.h"
 
 extern "C" {
@@ -999,7 +1000,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     if (echo_ui::secondary_button("Restart", ImVec2(108.0f * scale, 34.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
             fflush(NULL);
-            execv("/proc/self/exe", g_launch_argv);
+            plat_restart(g_launch_argv);
         }
     }
     ImGui::SetCursorPos(ImVec2(w - 118.0f * scale, btn_y));

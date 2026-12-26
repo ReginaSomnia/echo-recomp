@@ -1,7 +1,7 @@
-#include <sys/mman.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "plat.h"
 #include "rt.h"
 
 Module g_modules[4];
@@ -20,10 +20,8 @@ typedef struct { uint32_t name; uint8_t info, other; uint16_t shndx; uint64_t va
 typedef struct { uint64_t off, info; int64_t addend; } Elf64Rela;
 
 void plat_reserve_guest(void) {
-    void *p = mmap((void *)GUEST_LO, GUEST_SIZE, PROT_NONE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (p == MAP_FAILED) {
-        FATAL("mmap guest window 0x%llx (size 0x%llx) failed\n",
+    if (!plat_mem_reserve((void *)GUEST_LO, GUEST_SIZE)) {
+        FATAL("reserve guest window 0x%llx (size 0x%llx) failed: the address range is already in use\n",
               (unsigned long long)GUEST_LO, (unsigned long long)GUEST_SIZE);
     }
 }
@@ -31,8 +29,8 @@ void plat_reserve_guest(void) {
 void plat_commit(uint64_t addr, uint64_t size) {
     uint64_t page_start = addr & ~0xFFFull;
     uint64_t page_end = (addr + size + 0xFFFull) & ~0xFFFull;
-    if (mprotect((void *)page_start, page_end - page_start, PROT_READ | PROT_WRITE) != 0) {
-        FATAL("mprotect commit 0x%llx..0x%llx failed\n",
+    if (!plat_mem_commit((void *)page_start, page_end - page_start)) {
+        FATAL("commit 0x%llx..0x%llx failed\n",
               (unsigned long long)page_start, (unsigned long long)page_end);
     }
 }
