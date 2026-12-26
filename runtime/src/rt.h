@@ -54,6 +54,9 @@ extern Module g_modules[4];
 extern int g_nmodules;
 extern const char *g_game_dir;
 
+// Logs the crash (signal or exception, guest registers, host stack) and ends the process: crash_posix.c, crash_win.c.
+void crash_handler_install(void);
+
 void plat_reserve_guest(void);
 void plat_commit(uint64_t addr, uint64_t size);
 
@@ -67,4 +70,6 @@ void dispatch_add_table(const uint64_t *addrs, const GuestFn *fns, uint64_t coun
 GuestFn dispatch_lookup(uint64_t addr);
 uint64_t hle_register(const char *name, HostFn fn);
 HostFn hle_lookup_impl(const char *name);
+// How many HLE_FUNC entries the program has (hle_registry.c).
+size_t hle_impl_count(void);
 const char *hle_name_at(uint64_t pc);

@@ -78,6 +78,7 @@ add_executable(echo_recomp
     runtime/src/main.c
     runtime/src/loader.c
     runtime/src/dispatch.c
+    runtime/src/hle_registry.c
     runtime/src/gamelib.c
     runtime/src/launcher.cpp
     runtime/src/hle_libc.c
@@ -90,6 +91,8 @@ add_executable(echo_recomp
     runtime/src/ue4ss_mini.c
     runtime/src/nnsdk_compat.cpp
     ${PLAT_SOURCES}
+    runtime/src/crash_posix.c
+    runtime/src/launcher_posix.cpp
     ${IMGUI_SOURCES}
     ${NVN_SOURCES}
 )
@@ -128,3 +131,7 @@ target_link_libraries(plat_test PRIVATE Threads::Threads)
 if(WIN32)
     target_link_libraries(plat_test PRIVATE psapi)
 endif()
+
+# Same for the table of HLE functions: cmake --build build --target hle_test && build/hle_test
+add_executable(hle_test EXCLUDE_FROM_ALL tools/tests/hle_test.c tools/tests/hle_test_other.c runtime/src/hle_registry.c)
+target_include_directories(hle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)

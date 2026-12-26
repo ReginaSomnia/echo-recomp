@@ -4,9 +4,6 @@
 
 int niagara_vm_dispatch(Cpu *c, uint64_t entry_pc);
 
-extern const HleImplEntry __start_hle_impls[] __attribute__((weak));
-extern const HleImplEntry __stop_hle_impls[] __attribute__((weak));
-
 typedef struct {
     const uint64_t *addrs;
     const GuestFn *fns;
@@ -44,16 +41,6 @@ static void hle_unimplemented(Cpu *c) {
     c->x[0] = 0;
 }
 
-HostFn hle_lookup_impl(const char *name) {
-    if (!__start_hle_impls || !__stop_hle_impls) return NULL;
-    const HleImplEntry *start = __start_hle_impls, *stop = __stop_hle_impls;
-    __asm__("" : "+r"(start), "+r"(stop));
-    for (const HleImplEntry *p = start; p < stop; p++) {
-        if (p->name && !strcmp(p->name, name)) return p->fn;
-    }
-    return NULL;
-}
-
 uint64_t hle_register(const char *name, HostFn fn) {
     for (int i = 0; i < hle_count; i++) {
         if (!strcmp(hle_slots[i].name, name)) return HLE_BASE + 16ull * i;
@@ -82,6 +69,8 @@ void dispatch_add_table(const uint64_t *addrs, const GuestFn *fns, uint64_t coun
 }
 
 void dispatch_init(void) {
+    // Without them every call the game makes into the SDK would return 0 and it would fail much later, far from the cause.
+    if (!hle_impl_count()) FATAL("no HLE functions registered: the linker dropped or split the %s section\n", HLE_SECTION);
     LOG("[dispatch] initialized with %d tables\n", ntables);
 }
 

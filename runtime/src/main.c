@@ -1,32 +1,9 @@
-#include <execinfo.h>
-#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "rt.h"
 #include "gamelib.h"
 #include "launcher.h"
-
-extern _Thread_local Cpu *g_tls_cpu;
-
-static void crash_handler(int sig, siginfo_t *si, void *uc) {
-    (void)uc;
-    Cpu *c = g_tls_cpu;
-    fprintf(stderr, "\nFATAL: signal %d at addr=%p", sig, si ? si->si_addr : NULL);
-    if (c) {
-        fprintf(stderr, " (guest pc=0x%llx lr=0x%llx x0=0x%llx x1=0x%llx x2=0x%llx)",
-                (unsigned long long)c->pc, (unsigned long long)c->x[30],
-                (unsigned long long)c->x[0], (unsigned long long)c->x[1],
-                (unsigned long long)c->x[2]);
-    }
-    fprintf(stderr, "\n");
-    extern void ue4ss_dump_ring(void);
-    ue4ss_dump_ring();
-    void *bt[32];
-    int n = backtrace(bt, 32);
-    backtrace_symbols_fd(bt, n, STDERR_FILENO);
-    _exit(128 + sig);
-}
 
 static void call_guest(Cpu *c, uint64_t addr) {
     c->pc = addr;
@@ -60,13 +37,7 @@ int main(int argc, char **argv) {
     char exefs[1024];
     snprintf(exefs, sizeof exefs, "%s/exefs", game_dir);
 
-    struct sigaction sa;
-    memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = crash_handler;
-    sa.sa_flags = SA_SIGINFO;
-    sigaction(SIGSEGV, &sa, NULL);
-    sigaction(SIGBUS, &sa, NULL);
-    sigaction(SIGABRT, &sa, NULL);
+    crash_handler_install();
 
     /* Prevent SDL2 from hijacking SIGINT/SIGTERM into SDL_QUIT events that
      * would otherwise leave the window open until force-killed. */
@@ -180,7 +151,7 @@ int main(int argc, char **argv) {
         const char *reason = force_launcher
                                  ? "Launcher opened with --launcher."
                                  : !gamelib_present(game_dir)
-                                       ? "libecho_game.so not found. Build it from your extracted game files to play."
+                                       ? ECHO_GAMELIB_NAME " not found. Build it from your extracted game files to play."
                                        : !game_files_ok
                                              ? "Game folder not found. Please select your extracted game files."
                                              : update_reason;
