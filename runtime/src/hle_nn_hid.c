@@ -75,6 +75,7 @@ static int32_t clamp_axis(int32_t v) {
 }
 
 extern void hle_vi_toggle_fullscreen(void);
+extern void hle_vi_run_requests(void);
 extern bool echo_menu_is_open(void);
 extern void echo_menu_toggle(void);
 extern void echo_menu_close(void);
@@ -128,6 +129,7 @@ static void hid_poll_locked(void) {
             echo_menu_push_event(&ev);
         }
     }
+    hle_vi_run_requests();
     if (!g_pad) open_first_controller();
 
     /* Controller Back+Start (Minus+Plus) toggles the settings menu */

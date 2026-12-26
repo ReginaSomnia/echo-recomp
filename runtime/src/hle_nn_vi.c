@@ -54,6 +54,32 @@ void hle_vi_toggle_fullscreen(void) {
     }
 }
 
+extern bool echo_menu_is_open(void);
+
+// The F1 menu is drawn by the render thread. On Windows a window call from there waits until the window's thread handles
+// its messages, and that thread can be waiting for the frame being drawn, so both wait forever. The menu only asks here,
+// and the input poll does the change, since it runs on the window's thread.
+static bool g_want_toggle_fullscreen;
+static uint32_t g_want_window_size;
+
+void hle_vi_request_toggle_fullscreen(void) {
+    __atomic_store_n(&g_want_toggle_fullscreen, true, __ATOMIC_SEQ_CST);
+}
+
+void hle_vi_request_window_size(int width, int height) {
+    if (width < 320 || width > 7680 || height < 240 || height > 4320) return;
+    __atomic_store_n(&g_want_window_size, (uint32_t)width << 16 | (uint32_t)height, __ATOMIC_SEQ_CST);
+}
+
+void hle_vi_run_requests(void) {
+    if (__atomic_exchange_n(&g_want_toggle_fullscreen, false, __ATOMIC_SEQ_CST)) {
+        hle_vi_toggle_fullscreen();
+        if (echo_menu_is_open()) SDL_ShowCursor(SDL_ENABLE);
+    }
+    uint32_t size = __atomic_exchange_n(&g_want_window_size, 0, __ATOMIC_SEQ_CST);
+    if (size) hle_vi_set_window_size((int)(size >> 16), (int)(size & 0xffff));
+}
+
 HLE_FUNC("_ZN2nn2vi10InitializeEv", hle_vi_init) {
     if (!SDL_WasInit(SDL_INIT_VIDEO)) {
         if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
