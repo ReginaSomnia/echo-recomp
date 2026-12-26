@@ -6,6 +6,10 @@ add_subdirectory(${TP}/fmt ${CMAKE_BINARY_DIR}/fmt EXCLUDE_FROM_ALL)
 set(SIRIT_TESTS OFF CACHE BOOL "" FORCE)
 set(SIRIT_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${TP}/sirit ${CMAKE_BINARY_DIR}/sirit EXCLUDE_FROM_ALL)
+if(WIN32)
+    # sirit calls std::abort without including <cstdlib>, and libc++ doesn't bring it in through other headers.
+    target_compile_options(siritobj PRIVATE -include cstdlib)
+endif()
 
 file(GLOB_RECURSE EDEN_SHADER_SOURCES ${TP}/eden/src/shader_recompiler/*.cpp)
 list(FILTER EDEN_SHADER_SOURCES EXCLUDE REGEX "/backend/(glsl|glasm)/")

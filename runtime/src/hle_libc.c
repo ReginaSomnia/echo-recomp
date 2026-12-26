@@ -142,8 +142,8 @@ HLE_FUNC("strtoull", hle_strtoull) {
 }
 HLE_FUNC("atoi", hle_atoi) { c->x[0] = (uint64_t)(int64_t)atoi((const char *)(uintptr_t)c->x[0]); }
 HLE_FUNC("atol", hle_atol) { c->x[0] = (uint64_t)(int64_t)atoll((const char *)(uintptr_t)c->x[0]); }
-HLE_FUNC("srand", hle_srand) { srand((unsigned int)c->x[0]); }
-HLE_FUNC("rand", hle_rand) { c->x[0] = (uint64_t)(int64_t)rand(); }
+HLE_FUNC("srand", hle_srand) { plat_guest_srand((unsigned int)c->x[0]); }
+HLE_FUNC("rand", hle_rand) { c->x[0] = (uint64_t)(int64_t)plat_guest_rand(); }
 
 static inline float get_f32(Cpu *c, int i) { float f; memcpy(&f, &c->v[i], 4); return f; }
 static inline void set_f32(Cpu *c, int i, float f) { uint32_t u; memcpy(&u, &f, 4); c->v[i] = u; }

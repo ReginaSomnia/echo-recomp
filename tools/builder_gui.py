@@ -25,7 +25,7 @@ DEFAULT_GAME_DIR = REPO_ROOT.parent / "game"
 DEFAULT_BUILD_DIR = REPO_ROOT / "build"
 GEN_DIR = REPO_ROOT / "generated"
 IMGUI_DIR = REPO_ROOT / "third_party" / "imgui"
-VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
+VENV_PYTHON = REPO_ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 # Theme palette (dark slate matching echo-recomp ImGui overlay)
 BG = "#14171f"
@@ -449,7 +449,7 @@ class BuilderGUI(tk.Tk):
             self.active_proc.terminate()
 
     def _launch_game(self) -> None:
-        exe = Path(self.build_dir_var.get().strip()) / "echo_recomp"
+        exe = Path(self.build_dir_var.get().strip()) / ("echo_recomp.exe" if os.name == "nt" else "echo_recomp")
         if not exe.is_file():
             messagebox.showwarning("echo-recomp", f"Binary not found:\n{exe}\n\nBuild first.")
             return

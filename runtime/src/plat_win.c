@@ -1,6 +1,9 @@
 #include "plat.h"
 
 #include <errno.h>
+#include <stdarg.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -238,4 +241,46 @@ void plat_restart(char **argv) {
     }
     // Like execv: this process stops here, no exit handlers run.
     TerminateProcess(GetCurrentProcess(), 0);
+}
+
+int plat_guest_errno(int host_errno) {
+    // Only what the thread calls can return. The rest of them have the same number on both systems.
+    switch (host_errno) {
+    case EDEADLK: return 35;
+    case ENOSYS: return 38;
+    case ENOTSUP: return 95;
+    case ETIMEDOUT: return 110;
+    case EOWNERDEAD: return 130;
+    case ENOTRECOVERABLE: return 131;
+    default: return host_errno;
+    }
+}
+
+// The generator of musl, the C library the game's own one comes from.
+static _Atomic uint64_t g_rand_state;
+
+int plat_guest_rand(void) {
+    uint64_t next = 6364136223846793005ull * atomic_load(&g_rand_state) + 1;
+    atomic_store(&g_rand_state, next);
+    return (int)(next >> 33);
+}
+
+void plat_guest_srand(unsigned seed) {
+    atomic_store(&g_rand_state, (uint64_t)seed - 1);
+}
+
+// Declared in rt.h, next to FATAL().
+static char g_fatal_text[512];
+
+void plat_note_fatal(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(g_fatal_text, sizeof g_fatal_text, fmt, ap);
+    va_end(ap);
+    size_t len = strlen(g_fatal_text);
+    while (len > 0 && (g_fatal_text[len - 1] == '\n' || g_fatal_text[len - 1] == '\r')) g_fatal_text[--len] = '\0';
+}
+
+const char *plat_fatal_text(void) {
+    return g_fatal_text;
 }

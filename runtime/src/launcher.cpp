@@ -190,6 +190,10 @@ LauncherPaths detect_paths() {
     } else if (file_ok(dir + "/../share/echo-recomp/tools/gen.py")) {
         out.tools_root = dir + "/../share/echo-recomp";
         out.is_appimage = true;
+    } else if (file_ok(dir + "/share/echo-recomp/tools/gen.py")) {
+        // The Windows zip: the exe at the top, the AppImage's share/ folder next to it
+        out.tools_root = dir + "/share/echo-recomp";
+        out.is_appimage = true;
     } else {
         out.tools_root = ".";
     }
@@ -445,6 +449,23 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
             remove_gamelib_stamp();
         }
 
+#ifdef _WIN32
+        // No bash on Windows: the same steps as below, one program at a time (launcher_win.cpp).
+        {
+            char exe_dir[1024];
+            if (!plat_exe_dir(exe_dir, sizeof(exe_dir))) throw std::runtime_error("Could not find the folder of echo_recomp.exe");
+            // A checkout keeps objects and the downloaded compiler in build/, a release next to generated/.
+            BuildRequest req{troot, wroot, paths.is_appimage ? wroot : build_dir, game_dir,
+                             std::string(exe_dir) + "/lib/libecho_recomp.dll.a",
+                             do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj};
+            bool finished = run_build_steps_windows(req, st, report_step,
+                                                    [&] { st.progress.store(static_cast<float>(++done) / total); });
+            if (!finished) {
+                check_cancel();
+                goto out;
+            }
+        }
+#else
         bool use_staging = do_gen && dir_ok(gen_dir) && file_ok(gen_dir + "/main_table.c");
         std::string gen_target = use_staging ? (wroot + "/generated_tmp") : gen_dir;
 
@@ -560,6 +581,7 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
             if (check_cancel()) goto out;
             st.progress.store(static_cast<float>(++done) / total);
         }
+#endif
 
         write_gamelib_stamp(paths);
         st.progress.store(1.0f);

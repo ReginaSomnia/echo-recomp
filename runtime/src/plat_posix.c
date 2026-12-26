@@ -99,3 +99,15 @@ bool plat_exe_dir(char *out, size_t out_size) {
 void plat_restart(char **argv) {
     execv("/proc/self/exe", argv);
 }
+
+int plat_guest_errno(int host_errno) {
+    return host_errno;
+}
+
+int plat_guest_rand(void) {
+    return rand();
+}
+
+void plat_guest_srand(unsigned seed) {
+    srand(seed);
+}

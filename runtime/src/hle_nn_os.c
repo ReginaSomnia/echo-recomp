@@ -148,13 +148,13 @@ HLE_FUNC("pthread_mutex_init", hle_pthread_mutex_init) {
 }
 HLE_FUNC("pthread_mutex_destroy", hle_pthread_mutex_destroy) { c->x[0] = 0; }
 HLE_FUNC("pthread_mutex_lock", hle_pthread_mutex_lock) {
-    c->x[0] = (uint64_t)pthread_mutex_lock(get_or_create_mutex(c->x[0], false));
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_mutex_lock(get_or_create_mutex(c->x[0], false)));
 }
 HLE_FUNC("pthread_mutex_trylock", hle_pthread_mutex_trylock) {
-    c->x[0] = (uint64_t)pthread_mutex_trylock(get_or_create_mutex(c->x[0], false));
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_mutex_trylock(get_or_create_mutex(c->x[0], false)));
 }
 HLE_FUNC("pthread_mutex_unlock", hle_pthread_mutex_unlock) {
-    c->x[0] = (uint64_t)pthread_mutex_unlock(get_or_create_mutex(c->x[0], false));
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_mutex_unlock(get_or_create_mutex(c->x[0], false)));
 }
 HLE_FUNC("pthread_once", hle_pthread_once) {
     uint32_t *once = (uint32_t *)(uintptr_t)c->x[0];
@@ -1014,7 +1014,7 @@ HLE_FUNC("pthread_cond_clockwait", hle_pthread_cond_clockwait) {
         ts.tv_sec = real.tv_sec + (time_t)(nsec / 1000000000ull);
         ts.tv_nsec = (long)(nsec % 1000000000ull);
     }
-    c->x[0] = (uint64_t)pthread_cond_timedwait(cv, mtx, &ts);
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_cond_timedwait(cv, mtx, &ts));
 }
 
 HLE_FUNC("_ZN2nn2os27InitializeConditionVariableEPNS0_21ConditionVariableTypeE", hle_os_init_cv) {

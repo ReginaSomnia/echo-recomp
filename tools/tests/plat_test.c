@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -282,9 +283,19 @@ static void test_restart(void) {
     CHECK(strstr(printed, "stage2 stdout") != NULL);
 }
 
+// The numbers the game's own libc uses, which are Linux's
+static void test_guest_errno(void) {
+    CHECK(plat_guest_errno(0) == 0);
+    CHECK(plat_guest_errno(EBUSY) == 16);
+    CHECK(plat_guest_errno(EINVAL) == 22);
+    CHECK(plat_guest_errno(EDEADLK) == 35);
+    CHECK(plat_guest_errno(ETIMEDOUT) == 110);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "restart-stage1")) return restart_stage1(argv[0], argv[2]);
     if (argc == 5 && !strcmp(argv[1], "restart-stage2")) return restart_stage2(argv[2], argv[3], argv[4]);
+    test_guest_errno();
     test_guest_window();
     test_zero_with_reader();
     test_blocks();

@@ -42,6 +42,12 @@ bool plat_exe_dir(char *out, size_t out_size);
 // Starts the program again with argv and ends this process. Only returns if that failed (errno says why).
 void plat_restart(char **argv);
 
+// An errno value of this system as the number the game expects, which is Linux's (ETIMEDOUT is 110 there, 138 on Windows).
+int plat_guest_errno(int host_errno);
+// rand() and srand() as the game expects them: 31 bit values (RAND_MAX is 32767 on Windows) and 1 seed for all threads.
+int plat_guest_rand(void);
+void plat_guest_srand(unsigned seed);
+
 #ifdef __cplusplus
 }
 #endif

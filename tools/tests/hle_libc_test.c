@@ -1,4 +1,5 @@
 // The game is AArch64 Linux-like code: its long, size_t and pointers are 64 bits, whatever the host's long is.
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -101,7 +102,37 @@ static void test_aligned_blocks(void) {
     CHECK(call("multimedia_Alloc", 0, 0, 0) != 0);
 }
 
+static void *seed_42(void *arg) {
+    call("srand", 42, 0, 0);
+    return arg;
+}
+
+static void test_rand(void) {
+    call("srand", 42, 0, 0);
+    uint64_t first = call("rand", 0, 0, 0);
+    int above_15_bits = 0;
+    for (int i = 0; i < 1000; i++) {
+        uint64_t v = call("rand", 0, 0, 0);
+        if (v > 0x7fffffffull) {
+            CHECK(!"rand stays within 31 bits");
+            return;
+        }
+        above_15_bits += v > 32767;
+    }
+    // The game was built with RAND_MAX = 2^31 - 1. A host rand() of 15 bits would look like values near 0 to it
+    CHECK(above_15_bits > 900);
+    // One seed for the whole process, like the game's libc: seeding on another thread counts here too
+    pthread_t other;
+    if (pthread_create(&other, NULL, seed_42, NULL) != 0) {
+        CHECK(!"thread started");
+        return;
+    }
+    pthread_join(other, NULL);
+    CHECK(call("rand", 0, 0, 0) == first);
+}
+
 int main(void) {
+    test_rand();
     test_number_parsing();
     test_formatting();
     test_aligned_blocks();

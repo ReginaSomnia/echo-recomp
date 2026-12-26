@@ -24,7 +24,14 @@ static inline void __attribute__((format(printf, 1, 2))) rt_log(const char *fmt,
 }
 
 #define LOG(...) rt_log(__VA_ARGS__)
+#ifdef _WIN32
+// Windows keeps the text for crash.log too (plat_win.c): started from Explorer, the console closes before anyone reads it.
+void plat_note_fatal(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+const char *plat_fatal_text(void);
+#define FATAL(...) do { rt_log("FATAL: " __VA_ARGS__); plat_note_fatal(__VA_ARGS__); abort(); } while (0)
+#else
 #define FATAL(...) do { rt_log("FATAL: " __VA_ARGS__); abort(); } while (0)
+#endif
 
 // Guest address space layout (1:1 guest == host on Linux x86-64)
 #define GUEST_LO          0x7100000000ull

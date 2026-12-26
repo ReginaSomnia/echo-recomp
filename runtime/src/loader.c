@@ -173,9 +173,12 @@ static uint64_t resolve(Module *m, uint32_t symidx) {
     Elf64Sym *s = sym(m, symidx);
     const char *name = symname(m, s);
     if (s->shndx) return m->base + s->value;
-    if (!strcmp(name, "stdin"))  return (uint64_t)(uintptr_t)&stdin;
-    if (!strcmp(name, "stdout")) return (uint64_t)(uintptr_t)&stdout;
-    if (!strcmp(name, "stderr")) return (uint64_t)(uintptr_t)&stderr;
+    // The game reads a FILE* from these addresses. stdin and friends are function calls in some C libraries
+    // (Windows), so their address can't be taken: hand out our own copies.
+    static FILE *host_stdin, *host_stdout, *host_stderr;
+    if (!strcmp(name, "stdin"))  { host_stdin = stdin;   return (uint64_t)(uintptr_t)&host_stdin; }
+    if (!strcmp(name, "stdout")) { host_stdout = stdout; return (uint64_t)(uintptr_t)&host_stdout; }
+    if (!strcmp(name, "stderr")) { host_stderr = stderr; return (uint64_t)(uintptr_t)&host_stderr; }
     HostFn impl = hle_lookup_impl(name);
     if (impl) return hle_register(name, impl);
     uint64_t a = loader_find_symbol(name);
