@@ -64,9 +64,10 @@ jobs:
 
       - name: Run self-checks
         run: |
-          cmake --build build --target plat_test hle_test hle_libc_test hle_fs_test nup_reader_test launcher_nup_test
+          cmake --build build --target plat_test hle_test hle_libc_test hle_fs_test pad_style_test nup_reader_test launcher_nup_test
           build/plat_test
           build/hle_test
+          build/pad_style_test
           build/hle_libc_test
           build/hle_fs_test "build/fs test"
           build/nup_reader_test "build/nup test"
@@ -146,13 +147,14 @@ jobs:
       - name: Build host runtime (echo_recomp.exe)
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target echo_recomp plat_test hle_test hle_libc_test hle_fs_test nup_reader_test launcher_nup_test launcher_build_test
+          cmake --build build --target echo_recomp plat_test hle_test hle_libc_test hle_fs_test pad_style_test nup_reader_test launcher_nup_test launcher_build_test
           ls -lh build/echo_recomp.exe
 
       - name: Run self-checks
         run: |
           build/plat_test
           build/hle_test
+          build/pad_style_test
           build/hle_libc_test
           build/hle_fs_test "build/fs test"
           build/nup_reader_test "build/nup test"

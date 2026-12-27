@@ -77,7 +77,7 @@ std::atomic<int> g_exp_rate{100};  // 0..300% (step 25%), 100 = default EXP rate
 std::atomic<int> g_gil_rate{100};  // 0..300% (step 25%), 100 = default Gil rate
 std::atomic<int> g_vision_xp_rate{100};  // 0..300% (step 25%), 100 = default Vision MR Point rate
 std::atomic<int> g_fps_cap{0};           // 0 = Auto (30/60), >0 = target FPS cap, -1 = Unlimited
-std::atomic<int> g_pad_layout{0};        // 0 = Auto, 1 = Nintendo (A/B, X/Y), 2 = Xbox / PC (B/A, Y/X)
+std::atomic<int> g_pad_style{0};         // 0 = Auto, 1 = Nintendo, 2 = PlayStation 5, 3 = PlayStation 4, 4 = Xbox
 
 struct FpsCapPreset {
     const char* label;
@@ -93,16 +93,9 @@ constexpr FpsCapPreset kFpsCapPresets[] = {
 };
 constexpr int kNumFpsCapPresets = static_cast<int>(sizeof(kFpsCapPresets) / sizeof(kFpsCapPresets[0]));
 
-struct PadLayoutPreset {
-    const char* label;
-    int mode;
-};
-constexpr PadLayoutPreset kPadLayoutPresets[] = {
-    {"Auto (detect controller)", 0},
-    {"Nintendo (A/B, X/Y)", 1},
-    {"Xbox / PC (B/A, Y/X)", 2},
-};
-constexpr int kNumPadLayoutPresets = static_cast<int>(sizeof(kPadLayoutPresets) / sizeof(kPadLayoutPresets[0]));
+constexpr const char* kPadStyleLabels[] = {"Auto (detect controller)", "Nintendo (A/B, X/Y)", "PlayStation 5", "PlayStation 4",
+                                           "Xbox / PC (B/A, Y/X)"};
+constexpr int kNumPadStyles = static_cast<int>(sizeof(kPadStyleLabels) / sizeof(kPadStyleLabels[0]));
 
 void open_host_folder(const char* path) {
     if (!path || !path[0]) return;
@@ -248,9 +241,9 @@ void load_settings_once() {
                 if (cap == -1 || cap == 0 || cap == 30 || cap == 60 || cap == 90 || cap == 120) {
                     g_fps_cap.store(cap, std::memory_order_relaxed);
                 }
-            } else if (key == "pad_layout") {
-                int pl = atoi(val);
-                if (pl >= 0 && pl <= 2) g_pad_layout.store(pl, std::memory_order_relaxed);
+            } else if (key == "pad_style") {
+                int ps = atoi(val);
+                if (ps >= 0 && ps < kNumPadStyles) g_pad_style.store(ps, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -278,7 +271,7 @@ void save_settings() {
     fprintf(f, "gil_rate=%d\n", g_gil_rate.load(std::memory_order_relaxed));
     fprintf(f, "vision_xp_rate=%d\n", g_vision_xp_rate.load(std::memory_order_relaxed));
     fprintf(f, "fps_cap=%d\n", g_fps_cap.load(std::memory_order_relaxed));
-    fprintf(f, "pad_layout=%d\n", g_pad_layout.load(std::memory_order_relaxed));
+    fprintf(f, "pad_style=%d\n", g_pad_style.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -1054,26 +1047,27 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             const float left_w = std::max(120.0f * scale, avail - combo_w - 16.0f * scale);
             float row_y = ImGui::GetCursorPosY();
             echo_ui::draw_setting_label_col(
-                "Face Button Layout",
-                "Overrides A/B and X/Y mapping for connected gamepads. Auto detects Nintendo vs Xbox/PC controllers.",
+                "Controller Type",
+                "Overrides button pictures and A/B mapping for connected gamepads. Auto detects Nintendo, PlayStation "
+                "and Xbox/PC controllers. On PlayStation and Xbox/PC the bottom button confirms.",
                 false, g_fonts, left_w, scale);
-            float row_end_y = ImGui::GetCursorPosY();
+            float style_end_y = ImGui::GetCursorPosY();
             ImGui::SameLine(0.0f, 16.0f * scale);
             ImGui::SetCursorPosY(row_y + 2.0f * scale);
             ImGui::SetNextItemWidth(combo_w);
-            int cur_layout = std::clamp(g_pad_layout.load(std::memory_order_relaxed), 0, kNumPadLayoutPresets - 1);
-            if (ImGui::BeginCombo("##m_pad_layout", kPadLayoutPresets[cur_layout].label)) {
-                for (int i = 0; i < kNumPadLayoutPresets; i++) {
-                    bool selected = (i == cur_layout);
-                    if (ImGui::Selectable(kPadLayoutPresets[i].label, selected)) {
-                        g_pad_layout.store(kPadLayoutPresets[i].mode, std::memory_order_release);
+            int cur_style = std::clamp(g_pad_style.load(std::memory_order_relaxed), 0, kNumPadStyles - 1);
+            if (ImGui::BeginCombo("##m_pad_style", kPadStyleLabels[cur_style])) {
+                for (int i = 0; i < kNumPadStyles; i++) {
+                    bool selected = (i == cur_style);
+                    if (ImGui::Selectable(kPadStyleLabels[i], selected)) {
+                        g_pad_style.store(i, std::memory_order_release);
                         save_settings();
                     }
                     if (selected) ImGui::SetItemDefaultFocus();
                 }
                 ImGui::EndCombo();
             }
-            ImGui::SetCursorPosY(std::max(row_end_y, ImGui::GetCursorPosY()));
+            ImGui::SetCursorPosY(std::max(style_end_y, ImGui::GetCursorPosY()));
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
@@ -1508,10 +1502,11 @@ int echo_menu_fps_cap(void) {
     return g_fps_cap.load(std::memory_order_relaxed);
 }
 
-int echo_menu_pad_layout(void) {
+int echo_menu_pad_style(void) {
     load_settings_once();
-    return g_pad_layout.load(std::memory_order_relaxed);
+    return g_pad_style.load(std::memory_order_relaxed);
 }
+
 
 }  // extern "C"
 

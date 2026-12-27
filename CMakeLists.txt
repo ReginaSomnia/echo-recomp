@@ -104,6 +104,8 @@ add_executable(echo_recomp
     runtime/src/hle_nn_fs.c
     runtime/src/hle_nn_vi.c
     runtime/src/hle_nn_hid.c
+    runtime/src/pad_style.c
+    runtime/src/pad_pictures.c
     runtime/src/hle_movie.c
     runtime/src/niagara_vm.c
     runtime/src/ue4ss_mini.c
@@ -184,6 +186,10 @@ endif()
 # Same for the table of HLE functions: cmake --build build --target hle_test && build/hle_test
 add_executable(hle_test EXCLUDE_FROM_ALL tools/tests/hle_test.c tools/tests/hle_test_other.c runtime/src/hle_registry.c)
 target_include_directories(hle_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
+
+# Which button pictures and face buttons a pad gets: cmake --build build --target pad_style_test && build/pad_style_test
+add_executable(pad_style_test EXCLUDE_FROM_ALL tools/tests/pad_style_test.c runtime/src/pad_style.c)
+target_include_directories(pad_style_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src)
 
 # And for the libc functions handed to the game, whose long is 64 bits on every host:
 # cmake --build build --target hle_libc_test && build/hle_libc_test

@@ -34,6 +34,12 @@ void ue4ss_dump_ring(void);
 int ue4ss_get_object_name(uint64_t obj, char *out, size_t cap);
 void ue4ss_get_object_full_name(uint64_t obj, char *out, size_t cap);
 
+/* For native runtime code that reads the game's objects (works without LuaJIT). 0 means not found.
+ * An FName at an address, and a property or function of a UStruct or UClass by name (parents included). */
+int ue4ss_get_fname_at(uint64_t addr, char *out, size_t cap);
+uint64_t ue4ss_find_property(uint64_t ustruct, const char *prop_name);
+uint64_t ue4ss_find_function(uint64_t uclass, const char *func_name);
+
 #ifdef __cplusplus
 }
 #endif

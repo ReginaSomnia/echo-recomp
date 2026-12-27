@@ -2,6 +2,8 @@
 #include "rt.h"
 #include "ue4ss_mini.h"
 #include "plugin_loader.h"
+#include "pad_pictures.h"
+#include "pad_style.h"
 #include <SDL.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -81,7 +83,25 @@ extern bool echo_menu_is_open(void);
 extern void echo_menu_toggle(void);
 extern void echo_menu_close(void);
 extern void echo_menu_push_event(const void *sdl_event);
-extern int echo_menu_pad_layout(void);
+extern int echo_menu_pad_style(void);
+
+static PadKind pad_kind(void) {
+    if (!g_pad || !SDL_GameControllerGetAttached(g_pad)) return PAD_KIND_NONE;
+    switch (SDL_GameControllerGetType(g_pad)) {
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return PAD_KIND_NINTENDO;
+    case SDL_CONTROLLER_TYPE_PS5:
+        return PAD_KIND_PS5;
+    case SDL_CONTROLLER_TYPE_PS4:
+    case SDL_CONTROLLER_TYPE_PS3:
+        return PAD_KIND_PS4;
+    default:
+        return PAD_KIND_OTHER;
+    }
+}
 
 static void request_clean_exit(const char *reason) {
     static int g_exiting = 0;
@@ -148,6 +168,10 @@ static void hid_poll_locked(void) {
     }
     prev_pad_menu = pad_menu;
 
+    PadStyle pad_style = pad_style_pick(echo_menu_pad_style(), pad_kind());
+    pad_style_set_wanted(pad_style, pad_style_wants_swap(pad_style));
+    pad_pictures_poll(t);
+
     if (echo_menu_is_open()) {
         int numkeys_open = 0;
         const Uint8 *ks_open = SDL_GetKeyboardState(&numkeys_open);
@@ -179,25 +203,13 @@ static void hid_poll_locked(void) {
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;
 
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
-        SDL_GameControllerType ctype = SDL_GameControllerGetType(g_pad);
-        int layout = echo_menu_pad_layout();
-        int is_nintendo = (layout == 1) ? 1
-                        : (layout == 2) ? 0
-                        : (ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ||
-                           ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
-                           ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT ||
-                           ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR);
-        if (is_nintendo) {
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_A)) btns |= (1ull << 0); /* A */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_B)) btns |= (1ull << 1); /* B */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_X)) btns |= (1ull << 2); /* X */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_Y)) btns |= (1ull << 3); /* Y */
-        } else {
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_B)) btns |= (1ull << 0); /* A */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_A)) btns |= (1ull << 1); /* B */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_Y)) btns |= (1ull << 2); /* X */
-            if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_X)) btns |= (1ull << 3); /* Y */
-        }
+        /* SDL names a Nintendo pad's face buttons by their letters, and every other pad's by their places */
+        bool is_nintendo = pad_kind() == PAD_KIND_NINTENDO;
+        btns |= pad_face_bits(SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_A),
+                              SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_B),
+                              SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_X),
+                              SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_Y),
+                              is_nintendo, pad_style_swap_active()); /* A, B, X, Y */
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSTICK)) btns |= (1ull << 4);
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_RIGHTSTICK)) btns |= (1ull << 5);
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) btns |= (1ull << 6); /* L */
@@ -206,6 +218,8 @@ static void hid_poll_locked(void) {
         if (SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 8000) btns |= (1ull << 9); /* ZR */
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_START)) btns |= (1ull << 10); /* Plus */
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_BACK)) btns |= (1ull << 11); /* Minus */
+        /* The PS5 and PS4 pictures show the touchpad for Minus: on those consoles a game doesn't get the Share button */
+        if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_TOUCHPAD)) btns |= (1ull << 11);
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) btns |= (1ull << 12);
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_UP)) btns |= (1ull << 13);
         if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) btns |= (1ull << 14);
