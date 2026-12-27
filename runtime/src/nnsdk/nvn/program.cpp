@@ -19,7 +19,9 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <deque>
+#include <sys/stat.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -38,7 +40,82 @@
 #include "nvn_shader.h"
 #include "nvn_traductor_huella.h"  // NVN_TRADUCTOR_HUELLA (la genera runtime/recompiler/CMakeLists.txt)
 
+extern "C" {
+const char* echo_fs_mods_dir(void);
+int echo_fs_mod_count(void);
+const char* echo_fs_mod_name(int index);
+bool echo_fs_mod_enabled(int index);
+}
+
 namespace {
+
+std::mutex g_shader_override_mu;
+bool g_shader_overrides_scanned = false;
+std::unordered_map<uint64_t, std::string> g_shader_overrides;
+
+void scan_shader_overrides_locked() {
+    if (g_shader_overrides_scanned) return;
+    g_shader_overrides_scanned = true;
+
+    const char* mods_dir = echo_fs_mods_dir();
+    if (!mods_dir || !mods_dir[0]) return;
+    const int count = echo_fs_mod_count();
+    for (int i = 0; i < count; ++i) {
+        if (!echo_fs_mod_enabled(i)) continue;
+        std::string sdir = std::string(mods_dir) + "/" + echo_fs_mod_name(i) + "/shaders";
+        struct stat st{};
+        if (stat(sdir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        DIR* d = opendir(sdir.c_str());
+        if (!d) continue;
+        while (dirent* ent = readdir(d)) {
+            if (ent->d_name[0] == '.') continue;
+            std::string fn(ent->d_name);
+            if (fn.size() != 20 || fn.compare(16, 4, ".spv") != 0) continue;
+            char* end = nullptr;
+            unsigned long long hash = strtoull(fn.substr(0, 16).c_str(), &end, 16);
+            if (end && *end == '\0') {
+                g_shader_overrides[static_cast<uint64_t>(hash)] = sdir + "/" + fn;
+            }
+        }
+        closedir(d);
+    }
+    if (!g_shader_overrides.empty()) {
+        NVN_LOG("[shader] %zu SPIR-V override(s) indexed from mods/*/shaders/\n", g_shader_overrides.size());
+    }
+}
+
+bool apply_shader_override(uint64_t print, nvnshader::Translated& shader) {
+    std::string path;
+    {
+        std::lock_guard lock(g_shader_override_mu);
+        scan_shader_overrides_locked();
+        if (g_shader_overrides.empty()) return false;
+        auto it = g_shader_overrides.find(print);
+        if (it == g_shader_overrides.end()) return false;
+        path = it->second;
+    }
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz < 20 || (sz % 4) != 0 || sz > 16 * 1024 * 1024) {
+        fclose(f);
+        NVN_LOG("[shader] ignoring invalid SPIR-V override %s (size=%ld)\n", path.c_str(), sz);
+        return false;
+    }
+    std::vector<uint32_t> words(static_cast<size_t>(sz / 4));
+    size_t got = fread(words.data(), 1, static_cast<size_t>(sz), f);
+    fclose(f);
+    if (got != static_cast<size_t>(sz) || words[0] != 0x07230203u) {
+        NVN_LOG("[shader] ignoring invalid SPIR-V override %s (bad magic or read)\n", path.c_str());
+        return false;
+    }
+    shader.spirv.swap(words);
+    NVN_LOG("[shader] override %016llx applied from %s (%ld bytes)\n",
+            static_cast<unsigned long long>(print), path.c_str(), sz);
+    return true;
+}
 
 struct ShaderData {
     uint64_t code;        // dirección del código
@@ -505,6 +582,7 @@ bool translate_stage(nvn::ProgramStage& out, uint64_t previous_stores = ~0ull, i
         NVN_LOG("shader %016llx (%s) volcado\n", static_cast<unsigned long long>(print), nvnshader::stage_name(out.shader.stage));
     }
     out.depth_replacing = nvn::patch_shader_spirv(out.shader, print);
+    apply_shader_override(print, out.shader);
     if (out.shader.has_brx) {  // para ampliar la lista de c1_allowed sin adivinar
         NVN_LOG("shader %016llx (%s) con switch: tablas de c1 %s\n", static_cast<unsigned long long>(print),
                 nvnshader::stage_name(out.shader.stage), options.constants ? "sí" : "no");
