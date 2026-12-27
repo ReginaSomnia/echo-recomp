@@ -825,7 +825,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             float row_y = ImGui::GetCursorPosY();
             echo_ui::draw_setting_label_col(
                 "FPS Limit",
-                "Controls frame rate limit and VSync present mode. Default 60 FPS forces NVN present interval 1. Values above 60 FPS (90/120/Unlimited) are experimental.",
+                "Controls frame rate limit and VSync mode. Values above 60 FPS (90/120/Unlimited) are experimental.",
                 false, g_fonts, left_w, scale);
             float row_end_y = ImGui::GetCursorPosY();
             ImGui::SameLine(0.0f, 16.0f * scale);
