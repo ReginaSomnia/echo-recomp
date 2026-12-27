@@ -90,6 +90,7 @@ size_t plat_page_size(void) {
 typedef struct {
     void *base;
     size_t size;
+    size_t align;
 } AlignedHeader;
 
 void *plat_aligned_alloc(size_t align, size_t size) {
@@ -103,6 +104,7 @@ void *plat_aligned_alloc(size_t align, size_t size) {
     AlignedHeader *h = (AlignedHeader *)user - 1;
     h->base = base;
     h->size = size;
+    h->align = align;
     return (void *)user;
 }
 
@@ -113,9 +115,12 @@ void *plat_aligned_zalloc(size_t size) {
 }
 
 void *plat_aligned_realloc(void *ptr, size_t size) {
-    void *fresh = plat_aligned_alloc(16, size);
-    if (!fresh || !ptr) return fresh;
-    size_t old_size = ((AlignedHeader *)ptr - 1)->size;
+    if (!ptr) return plat_aligned_alloc(16, size);
+    AlignedHeader *old_h = (AlignedHeader *)ptr - 1;
+    size_t align = old_h->align >= 16 ? old_h->align : 16;
+    void *fresh = plat_aligned_alloc(align, size);
+    if (!fresh) return NULL;
+    size_t old_size = old_h->size;
     memcpy(fresh, ptr, old_size < size ? old_size : size);
     plat_aligned_free(ptr);
     return fresh;
@@ -260,8 +265,11 @@ int plat_guest_errno(int host_errno) {
 static _Atomic uint64_t g_rand_state;
 
 int plat_guest_rand(void) {
-    uint64_t next = 6364136223846793005ull * atomic_load(&g_rand_state) + 1;
-    atomic_store(&g_rand_state, next);
+    uint64_t cur = atomic_load(&g_rand_state);
+    uint64_t next;
+    do {
+        next = 6364136223846793005ull * cur + 1;
+    } while (!atomic_compare_exchange_weak(&g_rand_state, &cur, next));
     return (int)(next >> 33);
 }
 

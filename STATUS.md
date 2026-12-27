@@ -13,7 +13,7 @@ Recompilação estática x86-64 (**Linux & Windows**) de *Final Fantasy Resonanc
   - **Nunca editar manualmente `generated/*.c` para fixes permanentes** — qualquer correção de jump table/hook/code-gen deve ir em `tools/` (`gen.py`, `fix_jumptables.py`, etc.) para que tanto a build local quanto o AppImage recebam o fix.
 
 ## Estado atual
-- **Suporte multiplataforma:** Linux x86-64 (AppImage) e **Windows x86-64** (`EchoRecomp-v0.6.0-windows-x64.zip`, PR #3 de `ReginaSomnia`), ambos disponíveis no **RecompLauncher**.
+- **Suporte multiplataforma:** Linux x86-64 (AppImage) e **Windows x86-64** (`EchoRecomp-v0.6.1-windows-x64.zip`, PR #3 de `ReginaSomnia`), ambos disponíveis no **RecompLauncher**.
 - **Gameplay:** **Capítulo 1 concluído integralmente (incluindo todas as sidequests) sem bugs** no Linux x86-64 (Wayland / X11 + Vulkan).
 - **Jump tables:** **`5.906 / 5.937 (99,5%)`** resolvidas via `tools/fix_jumptables.py` (apenas **31** restantes).
 - **Performance e gráficos:** 60 FPS unlock (`present_interval = 1`), FSR 1 (`EASU + RCAS`, FP16/FP32) com toggle ao vivo `fsr_siempre`, slider `FSR Sharpness` (`fsr_sharpness`), suporte a swapchain `B8G8R8A8_UNORM` (X11/XWayland), pós-tonemap (`rt22` → `rt_ventana`) fiel ao Switch, e controle de resolução interna / supersampling nativo da UE5 (`render_scale`: `Auto`, `75%`–`200%`).
@@ -61,18 +61,13 @@ Recompilação estática x86-64 (**Linux & Windows**) de *Final Fantasy Resonanc
 - `v0.4.0`: Capítulo 1 + sidequests sem bugs, jump tables 99,5%, pós-tonemap fiel ao Switch, resolução interna / supersampling (`render_scale`), FSR 1 (`fsr_siempre`, slider `FSR Sharpness`, `B8G8R8A8_UNORM`), menu `F1` repaginado no estilo `LASRecomp` com botão `Restart`, licença `GPL-3.0-or-later` e limpeza de logs temporários.
 - `v0.4.1` → `v0.5.0`: runtime genérico **mini-UE4SS (LuaJIT 2.1)** com ativação *lazy* por padrão, suporte completo ao **MogHub** e plugins, vibração via `SDL_GameControllerRumble`, `DataTable` APIs, `TArray` realloc, validação `GUObjectArray`, validação de Build ID NSO0 e shims genéricos LuaJIT/Linux.
 - `v0.6.0` (`b1d7bc6`): suporte nativo **Windows x86-64** (PR #3, `ReginaSomnia`), **navegação aprimorada por controle no menu `F1`** (portado de `crystal-engine`), sync inicial `enabled.txt` ao alternar mods UE4SS no `F1`, detecção de Linux e Windows no RecompLauncher.
-- Pós-`v0.6.0` (`e393f7a`, local na `main`): `enabled.txt` como fonte única de verdade bidirecional para mods UE4SS Lua (F1 ↔ MogHub).
+- `v0.6.1`: `enabled.txt` como fonte única de verdade bidirecional para mods UE4SS Lua (`e393f7a`), créditos ao UE4SS e aviso de segurança Lua no `README.md`, release atômica no CI (`publish-release`), hardening de `env:`/SHA-pinning e `zenity`/`kdialog`, loop CAS em `plat_guest_rand()`, preservação de alinhamento em `plat_aligned_realloc()`, e fixes Windows em `ue5_ptr_ok()` e `resolve_rom_path()`.
 
 ## Pendências / Próximos passos
-1. **CI / Segurança (`release.yml` e docs):**
-   - Criar job final separado (`needs: [appimage-x86_64, windows-x64]`) para publicar a release de uma vez com todos os assets juntos (evitando corrida e atraso de detecção no RecompLauncher).
-   - Passar `${{ github.event.inputs.version }}` via `env:` no job Linux (evitar interpolação direta no shell) e alinhar `softprops/action-gh-release` pinado por SHA nos dois jobs.
-   - Adicionar aviso curto no `README.md` sobre mods Lua (`os.execute`/`io`/`ffi`) e escapar aspas simples no `bash -c` do launcher Linux.
-2. **Notas menores Windows (`PR #3`):** CAS loop em `plat_guest_rand()`, avaliar preservação de alinhamento `> 16` em `plat_aligned_realloc()`, `ue5_ptr_ok()` em `ue4ss_mini.c` e host-path `/<path>` em `hle_nn_fs.c`.
-3. **Plugins próprios do MogHub (`moghub.lua`):** ainda são controlados pelo `config.ini` do próprio MogHub (fora de `enabled.txt`/`disabled_mods.txt`).
-4. **Suporte a formato NUP (opcional):** aceito caso proposto em PR futuro (arquivos já extraídos, sem chaves nem decriptação; extrator `.nsp` + `prod.keys` mantido fora do repositório).
-5. **Jump tables restantes (31 / 5.937):** deixadas para correção pontual (se algum `rt_dispatch: unknown target` ocorrer) ou análise CFG/Unicorn futura.
-6. **Saída nativa `2560x1440` (acima de `1920x1080`):** investigado até `f_7104184270 -> f_7102f1a090 -> FNVNViewport::Resize (f_710244ab50) -> f_71024557d0`. A textura NVN (`flags 0x9`) aceita `2560x1440` sem crash, mas Slate/UI e viewport 3D continuam em `1920x1080` acima de `f_7102f1a090` (deixado para etapa futura).
+1. **Plugins próprios do MogHub (`moghub.lua`):** ainda são controlados pelo `config.ini` do próprio MogHub (fora de `enabled.txt`/`disabled_mods.txt`).
+2. **Suporte a formato NUP (opcional):** aceito caso proposto em PR futuro (arquivos já extraídos, sem chaves nem decriptação; extrator `.nsp` + `prod.keys` mantido fora do repositório).
+3. **Jump tables restantes (31 / 5.937):** deixadas para correção pontual (se algum `rt_dispatch: unknown target` ocorrer) ou análise CFG/Unicorn futura.
+4. **Saída nativa `2560x1440` (acima de `1920x1080`):** investigado até `f_7104184270 -> f_7102f1a090 -> FNVNViewport::Resize (f_710244ab50) -> f_71024557d0`. A textura NVN (`flags 0x9`) aceita `2560x1440` sem crash, mas Slate/UI e viewport 3D continuam em `1920x1080` acima de `f_7102f1a090` (deixado para etapa futura).
 
 ## Comandos úteis
 ```bash

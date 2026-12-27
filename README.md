@@ -18,9 +18,10 @@
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
-## Current Status (`v0.6.0`)
+## Current Status (`v0.6.1`)
 
-- **Windows x86-64 support (new in `v0.6.0`):** Native Windows 10/11 build packaged as `EchoRecomp-<version>-windows-x64.zip` (MSYS2 CLANG64, bundled Python with `unicorn`/`capstone`, automatic Zig download with SHA-256 verification), platform abstraction layer, 64-bit `long`/`off_t` fixes, F1 fullscreen/resize deadlock fix, and updated CI release workflow.
+- **Maintenance & hardening (`v0.6.1`):** Atomic multi-platform CI release publishing (`publish-release` job), CI env-var/SHA-pinning hardening, `zenity`/`kdialog` single-quote escaping, Lua mod security notice, Windows `plat_guest_rand()` CAS loop, `plat_aligned_realloc()` alignment preservation, Windows `ue5_ptr_ok()`/`resolve_rom_path()` fixes, bidirectional `enabled.txt` sync for UE4SS mods, and UE4SS credits.
+- **Windows x86-64 support (`v0.6.0`):** Native Windows 10/11 build packaged as `EchoRecomp-<version>-windows-x64.zip` (MSYS2 CLANG64, bundled Python with `unicorn`/`capstone`, automatic Zig download with SHA-256 verification), platform abstraction layer, 64-bit `long`/`off_t` fixes, F1 fullscreen/resize deadlock fix, and updated CI release workflow.
 
 - **Chapter 1 completed (with all sidequests) with no bugs** on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).
@@ -153,6 +154,8 @@ The launcher needs a Python 3.10+ with `unicorn` and `capstone` for the generato
 Place each mod in its own folder under `~/.local/share/echo-recomp/mods/` (either `<mod_name>/romfs/<relative_path>` or `<mod_name>/<relative_path>`). Mods are applied in alphabetical order (last mod wins on file conflicts), and directory listings are merged automatically.
 
 Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be managed from `F1` → **Mods**.
+
+> **Security notice:** UE4SS Lua mods execute arbitrary LuaJIT code with full access to `os.execute`, `io`, and `ffi`. Only install Lua mods from sources you trust. Set `ECHO_UE4SS=0` to force the LuaJIT runtime off.
 
 ## Structure
 

@@ -6,9 +6,28 @@
 
 namespace launcher_build {
 
+namespace {
+
+std::string shell_single_quote(const char* s) {
+    std::string out;
+    out.push_back('\'');
+    for (const char* p = s ? s : ""; *p; ++p) {
+        if (*p == '\'') {
+            out += "'\\''";
+        } else {
+            out.push_back(*p);
+        }
+    }
+    out.push_back('\'');
+    return out;
+}
+
+}  // namespace
+
 std::string pick_directory_dialog(const char* title) {
-    std::string zcmd = std::string("zenity --file-selection --directory --title='") + title + "' 2>/dev/null";
-    std::string kcmd = std::string("kdialog --getexistingdirectory . '") + title + "' 2>/dev/null";
+    std::string qtitle = shell_single_quote(title);
+    std::string zcmd = "zenity --file-selection --directory --title=" + qtitle + " 2>/dev/null";
+    std::string kcmd = "kdialog --getexistingdirectory . " + qtitle + " 2>/dev/null";
     const char* cmds[] = {zcmd.c_str(), kcmd.c_str()};
     for (const char* cmd : cmds) {
         FILE* fp = popen(cmd, "r");

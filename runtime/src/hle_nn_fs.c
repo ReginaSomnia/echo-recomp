@@ -280,7 +280,13 @@ static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **
     /* Allow UE4SS Lua mods (e.g. ImportFileAsTexture2D) to read host files inside mods/ or ue4ss/Mods/. */
     if (is_ue4ss_mod_host_path(rel)) {
         char abs_cand[1024];
-        if (rel[0] == '/') snprintf(abs_cand, sizeof abs_cand, "%s", rel);
+#ifdef _WIN32
+        bool is_abs = (rel[0] == '/' || rel[0] == '\\' ||
+                       (((rel[0] >= 'A' && rel[0] <= 'Z') || (rel[0] >= 'a' && rel[0] <= 'z')) && rel[1] == ':'));
+#else
+        bool is_abs = (rel[0] == '/');
+#endif
+        if (is_abs) snprintf(abs_cand, sizeof abs_cand, "%s", rel);
         else snprintf(abs_cand, sizeof abs_cand, "/%s", rel);
         struct stat st;
         if (stat(abs_cand, &st) == 0 && S_ISREG(st.st_mode)) {

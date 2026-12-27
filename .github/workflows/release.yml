@@ -71,11 +71,15 @@ jobs:
           build/hle_fs_test "build/fs test"
 
       - name: Package AppImage
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version || 'dev' }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            VERSION="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "push" ]; then
+            VERSION="$REF_NAME"
           else
-            VERSION="${{ github.event.inputs.version || 'dev' }}"
+            VERSION="$INPUT_VERSION"
           fi
           curl -fL -o tools/linux/appimagetool-x86_64.AppImage \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -87,14 +91,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: EchoRecomp-x86_64-AppImage
-          path: build/dist/*.AppImage
-
-      - name: Attach AppImage to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          generate_release_notes: true
-          files: |
+          path: |
             build/dist/*.AppImage
             recomplauncher.json
 
@@ -177,9 +174,28 @@ jobs:
           name: EchoRecomp-windows-x64
           path: build/dist/*.zip
 
-      - name: Attach zip to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-release:
+    needs: [appimage-x86_64, windows-x64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download AppImage artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: EchoRecomp-x86_64-AppImage
+          path: release-assets
+
+      - name: Download Windows zip artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: EchoRecomp-windows-x64
+          path: release-assets
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
+          generate_release_notes: true
           files: |
-            build/dist/*.zip
+            release-assets/*.AppImage
+            release-assets/*.zip
+            release-assets/recomplauncher.json

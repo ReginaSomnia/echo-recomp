@@ -69,13 +69,22 @@ static uint64_t ue5_now_ns(void) {
 }
 
 static int ue5_ptr_ok(uint64_t p) {
+#ifdef _WIN32
+    /* On x86-64 Windows, VirtualAlloc / heap allocations can live below 0x7000000000. */
+    return p >= 0x10000ull && p < 0x0000800000000000ull && (p & 7ull) == 0ull;
+#else
     /* On x86-64 Linux, valid guest (MAIN_BASE=0x7101000000), PIE/heap (0x55...),
      * and mmap/FMallocBinned2 (0x7f...) pointers are all >= 0x7000000000. */
     return p >= 0x7000000000ull && p < 0x0000800000000000ull && (p & 7ull) == 0ull;
+#endif
 }
 
 static int ue5_data_ptr_ok(uint64_t p) {
+#ifdef _WIN32
+    return p >= 0x10000ull && p < 0x0000800000000000ull;
+#else
     return p >= 0x7000000000ull && p < 0x0000800000000000ull;
+#endif
 }
 
 static uint64_t ue5_array_inner(uint64_t prop) {
