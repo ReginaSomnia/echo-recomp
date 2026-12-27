@@ -21,7 +21,7 @@
   "start": {
     "opens": "game",
     "program": [
-      "EchoRecomp-v0.6.2-x86_64.AppImage",
+      "EchoRecomp-v0.7.0-x86_64.AppImage",
       "echo_recomp",
       "echo_recomp.exe"
     ],
@@ -35,7 +35,7 @@
   },
   "prepare": {
     "program": [
-      "EchoRecomp-v0.6.2-x86_64.AppImage",
+      "EchoRecomp-v0.7.0-x86_64.AppImage",
       "echo_recomp",
       "echo_recomp.exe"
     ],
