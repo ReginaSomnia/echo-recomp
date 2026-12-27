@@ -158,6 +158,8 @@ Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be
 
 > **Security notice:** UE4SS Lua mods execute arbitrary LuaJIT code with full access to `os.execute`, `io`, and `ffi`. Only install Lua mods from sources you trust. Set `ECHO_UE4SS=0` to force the LuaJIT runtime off.
 
+For native C/C++ plugins (`.so` / `.dll`, ABI v1) and SPIR-V shader overrides (`mods/<mod>/shaders/<hex16>.spv`), see [docs/MODDING_DEEP.md](docs/MODDING_DEEP.md).
+
 ## Structure
 
 - `tools/` — NSO parser, AArch64-to-C static lifter, code generator, and jump-table resolver (`fix_jumptables.py`).
