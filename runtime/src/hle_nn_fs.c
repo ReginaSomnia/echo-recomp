@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 // The game's data files go past 2 GB, and every read and write offset here is an off_t.
@@ -59,6 +60,132 @@ bool echo_fs_mod_name_enabled(const char *name) {
     return !is_name_in_disabled_file(name);
 }
 
+static void get_moghub_config_path_locked(char *out, size_t n) {
+    snprintf(out, n, "%s/MogHub/config.ini", g_mods_dir);
+}
+
+static bool moghub_plugin_enabled_locked(const char *name) {
+    char path[1400];
+    get_moghub_config_path_locked(path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    if (!f) return true;
+    char line[512];
+    bool in_plugins = false;
+    bool enabled = true;
+    while (fgets(line, sizeof line, f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == ';' || *p == '#' || *p == '\r' || *p == '\n' || *p == '\0') continue;
+        if (*p == '[') {
+            in_plugins = (strncasecmp(p, "[Plugins]", 9) == 0);
+            continue;
+        }
+        if (!in_plugins) continue;
+        char *eq = strchr(p, '=');
+        if (!eq) continue;
+        char *ke = eq;
+        while (ke > p && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+        size_t klen = (size_t)(ke - p);
+        if (klen == strlen(name) && strncmp(p, name, klen) == 0) {
+            char *v = eq + 1;
+            while (*v == ' ' || *v == '\t') v++;
+            enabled = (atoi(v) != 0);
+        }
+    }
+    fclose(f);
+    return enabled;
+}
+
+static void moghub_plugin_set_enabled_locked(const char *name, bool enabled) {
+    char path[1400];
+    get_moghub_config_path_locked(path, sizeof path);
+    FILE *f = fopen(path, "rb");
+    char *buf = NULL;
+    size_t len = 0;
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        if (sz > 0 && sz < 1024 * 1024) {
+            fseek(f, 0, SEEK_SET);
+            buf = malloc((size_t)sz + 1);
+            if (buf) {
+                len = fread(buf, 1, (size_t)sz, f);
+                buf[len] = '\0';
+            }
+        }
+        fclose(f);
+    }
+
+    char tmp[1420];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *out = fopen(tmp, "wb");
+    if (!out) {
+        free(buf);
+        return;
+    }
+
+    bool saw_plugins = false;
+    bool in_plugins = false;
+    bool wrote_key = false;
+    if (buf) {
+        char *cur = buf;
+        while (*cur) {
+            char *nl = strchr(cur, '\n');
+            size_t lsz = nl ? (size_t)(nl - cur + 1) : strlen(cur);
+            char line[512];
+            size_t csz = lsz < sizeof(line) - 1 ? lsz : sizeof(line) - 1;
+            memcpy(line, cur, csz);
+            line[csz] = '\0';
+
+            char *p = line;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '[') {
+                if (in_plugins && !wrote_key && !enabled) {
+                    fprintf(out, "%s = 0\n", name);
+                    wrote_key = true;
+                }
+                in_plugins = (strncasecmp(p, "[Plugins]", 9) == 0);
+                if (in_plugins) saw_plugins = true;
+                fwrite(cur, 1, lsz, out);
+            } else if (in_plugins && *p != ';' && *p != '#') {
+                char *eq = strchr(p, '=');
+                if (eq) {
+                    char *ke = eq;
+                    while (ke > p && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+                    size_t klen = (size_t)(ke - p);
+                    if (klen == strlen(name) && strncmp(p, name, klen) == 0) {
+                        if (!enabled) {
+                            fprintf(out, "%s = 0\n", name);
+                        }
+                        wrote_key = true;
+                        cur += lsz;
+                        continue;
+                    }
+                }
+                fwrite(cur, 1, lsz, out);
+            } else {
+                fwrite(cur, 1, lsz, out);
+            }
+            cur += lsz;
+        }
+    }
+    if (!saw_plugins && !enabled) {
+        if (len > 0 && buf && buf[len - 1] != '\n') fputc('\n', out);
+        fprintf(out, "\n[Plugins]\n%s = 0\n", name);
+    } else if (in_plugins && !wrote_key && !enabled) {
+        if (len > 0 && buf && buf[len - 1] != '\n') fputc('\n', out);
+        fprintf(out, "%s = 0\n", name);
+    }
+
+    free(buf);
+    if (fclose(out) == 0) {
+        remove(path);
+        rename(tmp, path);
+    } else {
+        remove(tmp);
+    }
+}
+
 static void save_disabled_mods_locked(void) {
     const char *data = getenv("NIER_DATA");
     if (data && data[0]) mkdir(data, 0755);
@@ -67,7 +194,7 @@ static void save_disabled_mods_locked(void) {
     FILE *f = fopen(path, "wb");
     if (!f) return;
     for (int i = 0; i < g_mod_count; i++) {
-        // UE4SS Lua mods (kind 1/2) use enabled.txt as their single source of truth (shared with MogHub).
+        // UE4SS Lua mods (kind 1/2) use enabled.txt and MogHub plugins (kind 3) use MogHub/config.ini.
         if (g_mods[i].kind == 0 && !g_mods[i].enabled) {
             fprintf(f, "%s\n", g_mods[i].name);
         }
@@ -114,6 +241,7 @@ static void scan_mods_locked(void) {
     struct dirent *de;
     while ((de = readdir(d)) != NULL && g_mod_count < MAX_MODS) {
         if (de->d_name[0] == '.') continue;
+        if (strcasecmp(de->d_name, "shared") == 0) continue;
         char mod_path[1024];
         snprintf(mod_path, sizeof mod_path, "%s/%s", g_mods_dir, de->d_name);
         struct stat st;
@@ -141,10 +269,17 @@ static void scan_mods_locked(void) {
             has_lua = (stat(lua_sub, &lst) == 0 && S_ISREG(lst.st_mode));
         }
 
+        char moghub_sub[1200];
+        struct stat mst;
+        snprintf(moghub_sub, sizeof moghub_sub, "%s/moghub.lua", mod_path);
+        bool has_moghub = (stat(moghub_sub, &mst) == 0 && S_ISREG(mst.st_mode));
+
         if (has_lua && has_romfs) {
             m->kind = 2;
         } else if (has_lua) {
             m->kind = 1;
+        } else if (has_moghub) {
+            m->kind = 3;
         } else {
             m->kind = 0;
         }
@@ -153,6 +288,8 @@ static void scan_mods_locked(void) {
             struct stat est;
             snprintf(enabled_path, sizeof enabled_path, "%s/enabled.txt", mod_path);
             m->enabled = (stat(enabled_path, &est) == 0);
+        } else if (m->kind == 3) {
+            m->enabled = moghub_plugin_enabled_locked(m->name);
         } else {
             m->enabled = !is_name_in_disabled_file(m->name);
         }
@@ -208,6 +345,9 @@ bool echo_fs_mod_enabled(int index) {
             snprintf(enabled_path, sizeof enabled_path, "%s/%s/enabled.txt", g_mods_dir, g_mods[index].name);
             en = (stat(enabled_path, &est) == 0);
             g_mods[index].enabled = en;
+        } else if (g_mods[index].kind == 3) {
+            en = moghub_plugin_enabled_locked(g_mods[index].name);
+            g_mods[index].enabled = en;
         } else {
             en = g_mods[index].enabled;
         }
@@ -241,8 +381,12 @@ void echo_fs_mod_set_enabled(int index, bool enabled) {
     pthread_mutex_lock(&g_mods_mu);
     if (index >= 0 && index < g_mod_count) {
         g_mods[index].enabled = enabled;
-        save_disabled_mods_locked();
-        sync_ue4ss_enabled_file_locked(&g_mods[index]);
+        if (g_mods[index].kind == 3) {
+            moghub_plugin_set_enabled_locked(g_mods[index].name, enabled);
+        } else {
+            save_disabled_mods_locked();
+            sync_ue4ss_enabled_file_locked(&g_mods[index]);
+        }
         LOG("[fs] mod '%s' %s\n", g_mods[index].name, enabled ? "enabled" : "disabled");
     }
     pthread_mutex_unlock(&g_mods_mu);
@@ -366,10 +510,146 @@ HLE_FUNC("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", hle_fs_ensure_save) {
     mkdir(saves_dir, 0755);
     c->x[0] = RES_OK;
 }
+static bool dir_has_files(const char *path, int depth) {
+    if (depth > 8) return false;
+    DIR *d = opendir(path);
+    if (!d) return false;
+    bool found = false;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && !found) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char child[1024];
+        snprintf(child, sizeof child, "%s/%s", path, e->d_name);
+        struct stat st;
+        if (stat(child, &st) != 0) continue;
+        if (S_ISREG(st.st_mode)) found = true;
+        else if (S_ISDIR(st.st_mode)) found = dir_has_files(child, depth + 1);
+    }
+    closedir(d);
+    return found;
+}
+
+static bool copy_file_bytes(const char *src, const char *dst) {
+    FILE *in = fopen(src, "rb");
+    if (!in) return false;
+    FILE *out = fopen(dst, "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+    char buf[65536];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = false;
+            break;
+        }
+    }
+    if (fclose(out) != 0) ok = false;
+    fclose(in);
+    return ok;
+}
+
+static int copy_dir_recursive(const char *src, const char *dst, int depth) {
+    if (depth > 8) return 0;
+    DIR *d = opendir(src);
+    if (!d) return 0;
+    mkdir(dst, 0755);
+    int copied = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char sp[1024], dp[1024];
+        snprintf(sp, sizeof sp, "%s/%s", src, e->d_name);
+        snprintf(dp, sizeof dp, "%s/%s", dst, e->d_name);
+        struct stat st;
+        if (stat(sp, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            copied += copy_dir_recursive(sp, dp, depth + 1);
+        } else if (S_ISREG(st.st_mode)) {
+            if (copy_file_bytes(sp, dp)) copied++;
+        }
+    }
+    closedir(d);
+    return copied;
+}
+
+static void remove_dir_recursive(const char *path, int depth) {
+    if (depth > 8) return;
+    DIR *d = opendir(path);
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char child[1024];
+        snprintf(child, sizeof child, "%s/%s", path, e->d_name);
+        struct stat st;
+        if (stat(child, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) remove_dir_recursive(child, depth + 1);
+        else unlink(child);
+    }
+    closedir(d);
+    rmdir(path);
+}
+
+static int cmp_backup_name(const void *a, const void *b) {
+    return strcmp((const char *)a, (const char *)b);
+}
+
+static void backup_saves_once(const char *saves_dir) {
+    static int g_backed_up = 0;
+    if (__atomic_test_and_set(&g_backed_up, __ATOMIC_SEQ_CST)) return;
+    const char *env = getenv("ECHO_NO_SAVE_BACKUP");
+    if (env && env[0] == '1') return;
+    if (!dir_has_files(saves_dir, 0)) return;
+
+    char root[1024];
+    const char *data = getenv("NIER_DATA");
+    if (data && data[0]) snprintf(root, sizeof root, "%s/saves_backup", data);
+    else snprintf(root, sizeof root, "./saves_backup");
+    mkdir(root, 0755);
+
+    time_t now = time(NULL);
+    struct tm *tm = localtime(&now);
+    char stamp[32];
+    if (!tm || strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", tm) == 0) return;
+
+    char dst[1100];
+    snprintf(dst, sizeof dst, "%s/%s", root, stamp);
+    int n = copy_dir_recursive(saves_dir, dst, 0);
+    if (n > 0) {
+        LOG("[fs] save backup created: %s (%d files)\n", dst, n);
+    }
+
+    // Keep only the 5 most recent backups
+    DIR *d = opendir(root);
+    if (!d) return;
+    char names[64][32];
+    int count = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL && count < 64) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        if (strlen(e->d_name) == 15 && e->d_name[8] == '_') {
+            snprintf(names[count++], sizeof names[0], "%s", e->d_name);
+        }
+    }
+    closedir(d);
+    if (count > 5) {
+        qsort(names, (size_t)count, sizeof names[0], cmp_backup_name);
+        for (int i = 0; i < count - 5; i++) {
+            char old_dir[1100];
+            snprintf(old_dir, sizeof old_dir, "%s/%s", root, names[i]);
+            remove_dir_recursive(old_dir, 0);
+        }
+    }
+}
+
 HLE_FUNC("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", hle_fs_mount_save) {
     char saves_dir[1024];
     get_saves_dir(saves_dir, sizeof saves_dir);
     mkdir(saves_dir, 0755);
+    backup_saves_once(saves_dir);
     c->x[0] = RES_OK;
 }
 HLE_FUNC("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", hle_fs_save_size) {

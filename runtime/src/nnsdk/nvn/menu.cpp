@@ -1137,10 +1137,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         const int count = echo_fs_mod_count();
         std::vector<int> layered_idx;
         std::vector<int> ue4ss_idx;
+        std::vector<int> moghub_idx;
         for (int i = 0; i < count; i++) {
             int kind = echo_fs_mod_kind(i);
             if (kind == 1 || kind == 2) {
                 ue4ss_idx.push_back(i);
+            } else if (kind == 3) {
+                moghub_idx.push_back(i);
             } else {
                 layered_idx.push_back(i);
             }
@@ -1197,6 +1200,29 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
+
+        // MogHub Plugins card (synced directly with MogHub/config.ini [Plugins])
+        if (!moghub_idx.empty()) {
+            ImGui::Dummy(ImVec2(0, 12.0f * scale));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+            ImGui::BeginChild("##card_mods_moghub", ImVec2(0, 0),
+                              ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+            char mh_title[64];
+            snprintf(mh_title, sizeof(mh_title), "MOGHUB PLUGINS (%zu)", moghub_idx.size());
+            draw_section_label(mh_title, scale, true);
+            for (size_t k = 0; k < moghub_idx.size(); ++k) {
+                int i = moghub_idx[k];
+                bool en = echo_fs_mod_enabled(i);
+                char id[32];
+                snprintf(id, sizeof(id), "##mod_%d", i);
+                if (echo_ui::setting_toggle_row(id, echo_fs_mod_name(i), "MogHub plugin (MogHub/config.ini)",
+                                                &en, false, g_fonts, scale, k + 1 < moghub_idx.size())) {
+                    echo_fs_mod_set_enabled(i, en);
+                }
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+        }
 
         if (count > 0) {
             ImGui::Spacing();
