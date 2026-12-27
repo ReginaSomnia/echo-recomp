@@ -265,6 +265,17 @@ bool create(VkContext& c) {
     }
     NVN_LOG("shaderDrawParameters: %s, draw_indirect_count: %s\n", draw_parameters.shaderDrawParameters ? "sí" : "no",
             draw_indirect_count ? "sí" : "no");
+    // VariablePointersStorageBuffer (Vulkan 1.1 core): los shaders traducidos declaran esta capacidad cuando usan SSBOs.
+    VkPhysicalDeviceVariablePointersFeatures variable_pointers{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES};
+    {
+        VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        f2.pNext = &variable_pointers;
+        vkGetPhysicalDeviceFeatures2(c.gpu, &f2);
+        variable_pointers.variablePointers = VK_FALSE;
+        variable_pointers.pNext = const_cast<void*>(dci.pNext);
+        if (variable_pointers.variablePointersStorageBuffer) dci.pNext = &variable_pointers;
+    }
+    NVN_LOG("variablePointersStorageBuffer: %s\n", variable_pointers.variablePointersStorageBuffer ? "sí" : "no");
     // Bindless (arrays de texturas con índice por píxel), bordes exactos y reducción MIN/MAX: solo lo que se usa.
     auto has_ext = [&](const char* name) {
         for (const VkExtensionProperties& e : exts)

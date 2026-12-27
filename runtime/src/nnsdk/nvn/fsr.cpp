@@ -276,7 +276,7 @@ private:
             pending_layout_ = false;
             VkImageMemoryBarrier b[2] = {{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}, {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER}};
             for (int k = 0; k < 2; k++) {
-                b[k].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+                b[k].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
                 b[k].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
                 b[k].newLayout = VK_IMAGE_LAYOUT_GENERAL;
                 b[k].srcQueueFamilyIndex = b[k].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
