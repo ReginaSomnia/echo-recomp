@@ -14,7 +14,7 @@
 
 > **Supported Version:** Currently, only *Final Fantasy Resonance* **(USA, Europe)** `[0100606026F12000][v65536]` (Switch **v1.0.1**) is supported. Other regions/versions (such as Asia or v1.0.0) are not supported yet.
 >
-> **Note:** This repository contains **no game code, keys, or assets**. You must provide your own legally extracted `exefs/` and `romfs/` directories outside the repository (default: `../game`).
+> **Note:** This repository contains **no game code, keys, or assets**. You must provide your own legally extracted `exefs/` and `romfs/` directories outside the repository (default: `../game`), or your own `.nup` file (see [Using your `.nup` file](#using-your-nup-file)).
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
@@ -47,7 +47,7 @@
 - SDL2 (`libsdl2-dev` / `sdl2`)
 - Vulkan SDK / loader (`libvulkan-dev` / `vulkan-icd-loader`)
 - FFmpeg (`libavcodec`, `libavutil`, `libswscale`)
-- `zlib`, `libopus`
+- `zlib`, `libopus`, `libzstd`
 - Dear ImGui (placed in `third_party/imgui` with `backends/imgui_impl_sdl2.cpp` and `backends/imgui_impl_vulkan.cpp`; cloned automatically by `tools/builder_gui.py`)
 - Optional: `tkinter` (`python3-tk` / `tk`) for the graphical Compiler GUI
 
@@ -101,6 +101,22 @@ With your extracted game placed at `../game/{exefs,romfs}`:
 
 Persistent data (game library, saves, mods, shader caches, and settings) is stored automatically in `$XDG_DATA_HOME/echo-recomp` (or `~/.local/share/echo-recomp`). You can choose a custom install/data folder directly inside the launcher (**Game Files** → **Install / Data folder**, saved to `~/.config/echo-recomp/data_dir.txt`), or override it with `NIER_DATA`.
 
+### Using your `.nup` file
+Instead of an extracted folder, `echo_recomp` can read the game from a `.nup` file ([NUP](https://github.com/a55uka/nup)) that holds the base game and its v1.0.1 update, and the DLC if you packed it too. It isn't encrypted, so no keys are needed.
+
+In the launcher, open **Game Files**, choose **.nup file**, pick it and press **Set up & Play**. It's extracted once into `game/` in the data folder (about 8.6 GB), every file is checked against the checksum inside the package, and then the build runs as it does with a folder. The file isn't read again after that.
+
+On [RecompLauncher](https://recomplauncher.com), pick the `.nup` as the game. The same from the command line:
+```bash
+./build/echo_recomp --prepare --game game.nup
+```
+
+### DLC
+The game sees a DLC when its files are in a folder named after the DLC's number, `dlc/<number>/`, in the data folder or in the game folder. The number is at the end of the DLC's title ID (`0100606026F13002` is `dlc/2`).
+
+- **With a `.nup`:** the DLC inside it is extracted with the game.
+- **With an extracted folder:** put the contents of each DLC's extracted romfs in `dlc/<number>/` yourself.
+
 ### Useful Environment Variables
 | Variable | Description |
 | --- | --- |
@@ -120,7 +136,7 @@ Persistent data goes to `%LOCALAPPDATA%\echo-recomp` unless `NIER_DATA` or the l
 ### Building from source (MSYS2 CLANG64)
 Install [MSYS2](https://www.msys2.org), open its **CLANG64** shell and install the packages:
 ```bash
-pacman -S --needed git patch mingw-w64-clang-x86_64-{clang,lld,cmake,ninja,pkgconf,sdl2-compat,ffmpeg,vulkan-headers,vulkan-loader,spirv-tools,luajit,opus,zlib,ntldd,python,python-pip}
+pacman -S --needed git patch mingw-w64-clang-x86_64-{clang,lld,cmake,ninja,pkgconf,sdl2-compat,ffmpeg,vulkan-headers,vulkan-loader,spirv-tools,luajit,opus,zlib,zstd,ntldd,python,python-pip}
 ```
 Then, from the repository:
 ```bash
@@ -196,6 +212,7 @@ For native C/C++ plugins (`.so` / `.dll`, ABI v1) and SPIR-V shader overrides (`
 | [SDL2](https://www.libsdl.org/) | Windowing, input, and audio output | zlib |
 | [Vulkan](https://www.vulkan.org/) | Graphics API and loader | Apache-2.0 / Khronos |
 | [FFmpeg](https://ffmpeg.org/) | VP9 cutscene decoding (`libavcodec`, `libavutil`, `libswscale`) | LGPL-2.1+ / GPL |
+| [Zstandard](https://facebook.github.io/zstd/) | Decompression of the files in a `.nup` package | BSD-3-Clause / GPL-2.0 |
 | [Capstone](https://www.capstone-engine.org/) | AArch64 disassembly in Python tooling | BSD-3-Clause |
 | [Unicorn](https://www.unicorn-engine.org/) | CPU emulation for indirect jump-table analysis (`tools/fix_jumptables.py`) | GPL-2.0 |
 | [lz4](https://github.com/lz4/lz4) | NSO segment decompression in Python tooling | BSD-2-Clause |
