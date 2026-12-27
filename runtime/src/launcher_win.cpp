@@ -601,7 +601,10 @@ void stop_process(int pid) {
     if (HANDLE job = build_job()) TerminateJobObject(job, 1);
 }
 
-std::string pick_directory_dialog(const char* title) {
+namespace {
+
+// extension null: a folder. Otherwise one file, with only that extension listed ("nup").
+std::string pick_dialog(const char* title, const char* extension) {
     std::string result;
     // SDL may have set COM up on this thread already, in either mode. The dialog works in both.
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -609,7 +612,14 @@ std::string pick_directory_dialog(const char* title) {
     if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
         DWORD options = 0;
         dialog->GetOptions(&options);
-        dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        const std::wstring pattern = L"*." + widen(extension ? extension : "");
+        const COMDLG_FILTERSPEC types[] = {{pattern.c_str(), pattern.c_str()}};
+        if (extension) {
+            dialog->SetFileTypes(1, types);
+            dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST);
+        } else {
+            dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        }
         if (title) dialog->SetTitle(widen(title).c_str());
         IShellItem* item = nullptr;
         if (SUCCEEDED(dialog->Show(GetActiveWindow())) && SUCCEEDED(dialog->GetResult(&item))) {
@@ -627,6 +637,16 @@ std::string pick_directory_dialog(const char* title) {
         if (ch == '\\') ch = '/';
     }
     return result;
+}
+
+}  // namespace
+
+std::string pick_directory_dialog(const char* title) {
+    return pick_dialog(title, nullptr);
+}
+
+std::string pick_file_dialog(const char* title, const char* extension) {
+    return pick_dialog(title, extension);
 }
 
 }  // namespace launcher_build

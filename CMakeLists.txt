@@ -97,6 +97,7 @@ add_executable(echo_recomp
     runtime/src/hle_registry.c
     runtime/src/gamelib.c
     runtime/src/launcher.cpp
+    runtime/src/launcher_nup.cpp
     runtime/src/nup_reader.cpp
     runtime/src/hle_libc.c
     runtime/src/hle_nn_os.c
@@ -233,3 +234,17 @@ target_include_directories(nup_reader_test PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src ${FFMPEG_INCLUDE_DIRS} ${ZSTD_INCLUDE_DIRS})
 target_link_directories(nup_reader_test PRIVATE ${FFMPEG_LIBRARY_DIRS} ${ZSTD_LIBRARY_DIRS})
 target_link_libraries(nup_reader_test PRIVATE ${FFMPEG_LIBRARIES} ${ZSTD_LIBRARIES})
+
+# What the launcher extracts from a .nup and when, on the same made up packages:
+# cmake --build build --target launcher_nup_test && build/launcher_nup_test "build/nup setup test"
+add_executable(launcher_nup_test EXCLUDE_FROM_ALL
+    tools/tests/launcher_nup_test.cpp runtime/src/launcher_nup.cpp runtime/src/nup_reader.cpp)
+target_include_directories(launcher_nup_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src ${FFMPEG_INCLUDE_DIRS} ${ZSTD_INCLUDE_DIRS})
+target_link_directories(launcher_nup_test PRIVATE ${FFMPEG_LIBRARY_DIRS} ${ZSTD_LIBRARY_DIRS})
+target_link_libraries(launcher_nup_test PRIVATE ${FFMPEG_LIBRARIES} ${ZSTD_LIBRARIES})
+if(WIN32)
+    target_sources(launcher_nup_test PRIVATE "${COMPAT_DIR}/posix_compat.c")
+    target_include_directories(launcher_nup_test BEFORE PRIVATE "${COMPAT_DIR}")
+    target_compile_options(launcher_nup_test PRIVATE -include "${COMPAT_DIR}/posix_compat.h")
+endif()

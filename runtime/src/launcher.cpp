@@ -1,5 +1,6 @@
 #include "launcher.h"
 #include "launcher_build.h"
+#include "nup_reader.h"
 #include "gamelib.h"
 #include "plat.h"
 #include "nnsdk/nvn/menu.h"
@@ -340,9 +341,14 @@ void remove_gamelib_stamp() {
     unlink(gamelib_stamp_path().c_str());
 }
 
+// How much of --prepare's progress bar the extraction of the .nup file took, so the build's 0..1 goes after it.
+float g_progress_done_before = 0.0f;
+constexpr float kExtractShare = 0.3f;
+
 void print_progress(float pct, const char* text) {
     if (pct < 0.0f) pct = 0.0f;
     if (pct > 1.0f) pct = 1.0f;
+    pct = g_progress_done_before + pct * (1.0f - g_progress_done_before);
     fprintf(stdout, "progress %.2f %s\n", pct, text);
     fflush(stdout);
 }
@@ -606,6 +612,47 @@ out:
 void start_build_thread(BuildState& st, const LauncherPaths& paths, const std::string& game_dir,
                         bool do_gen, bool do_jt, bool do_cmake, bool clean_all_obj, bool clean_entry_obj) {
     std::thread([&st, paths, game_dir, do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj]() {
+        run_build_sync(st, paths, game_dir, do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj, false);
+    }).detach();
+}
+
+// The .nup file first, on the build's own thread, so the bar, the log and Cancel are the same ones.
+// False if there's nothing to build from: cancelled, or the file can't be used.
+bool run_extract_sync(BuildState& st, const std::string& nup_path) {
+    {
+        std::lock_guard lock(st.mu);
+        st.log.clear();
+    }
+    st.open_log_file();
+    st.running.store(true);
+    st.cancel.store(false);
+    st.finished_ok.store(false);
+    st.failed.store(false);
+    st.progress.store(0.0f);
+
+    bool ok = false;
+    try {
+        ok = extract_nup(st, nup_path, [&](float fraction, const char*) { st.progress.store(fraction); });
+        if (!ok) {
+            st.append("\nCancelled.\n");
+            st.set_status("Setup cancelled.");
+        }
+    } catch (const std::exception& e) {
+        st.failed.store(true);
+        st.append(std::string("\nError: ") + e.what() + "\n");
+        st.set_status(e.what());
+    }
+    st.close_log_file();
+    if (!ok) st.running.store(false);
+    return ok;
+}
+
+void start_nup_build_thread(BuildState& st, const LauncherPaths& paths, const std::string& nup_path, const std::string& game_dir,
+                            bool do_gen, bool do_jt, bool do_cmake, bool clean_all_obj, bool clean_entry_obj) {
+    // Set here and not on the thread, so the window is busy from this frame on
+    st.running.store(true);
+    std::thread([&st, paths, nup_path, game_dir, do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj]() {
+        if (!run_extract_sync(st, nup_path)) return;
         run_build_sync(st, paths, game_dir, do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj, false);
     }).detach();
 }
@@ -1065,6 +1112,13 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     char data_buf[1024];
     snprintf(data_buf, sizeof(data_buf), "%s", nier_data_dir().c_str());
 
+    // The game as a .nup file: the file as it was the last time, and game_buf is the folder it's extracted to
+    std::string nup_applied = load_nup_input();
+    bool nup_mode = std::string(game_buf) == extracted_game_dir() || (!nup_applied.empty() && !dir_ok(game_buf));
+    char folder_buf[1024], nup_buf[1024];
+    snprintf(folder_buf, sizeof(folder_buf), "%s", nup_mode ? "" : game_buf);
+    snprintf(nup_buf, sizeof(nup_buf), "%s", nup_applied.c_str());
+
     bool initial_lib_present = gamelib_present(game_buf);
     bool is_local_dev = is_local_dev_gamelib(game_buf);
     RebuildPlan plan = is_local_dev ? RebuildPlan{} : make_rebuild_plan(paths, initial_lib_present);
@@ -1129,6 +1183,9 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
         const float H = static_cast<float>(vk.extent.height);
         draw_background(ImGui::GetBackgroundDrawList(), W, H);
 
+        if (!state.running.load(std::memory_order_acquire)) {
+            snprintf(game_buf, sizeof(game_buf), "%s", nup_mode ? extracted_game_dir().c_str() : folder_buf);
+        }
         std::string val_msg;
         bool game_ok = validate_game_dir(game_buf, val_msg);
         char lib_path[1280];
@@ -1253,28 +1310,59 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
             echo_ui::pop_bold(fonts);
             ImGui::PushTextWrapPos(cw - 48.0f);
             ImGui::SetWindowFontScale(0.92f);
-            ImGui::TextColored(echo_ui::kTextMuted,
-                               "Select the folder containing your extracted Final Fantasy Resonance v1.0.1 files "
-                               "(exefs and romfs). Building runs once on your PC.");
+            ImGui::TextColored(echo_ui::kTextMuted, "%s",
+                               nup_mode ? "Choose your own Final Fantasy Resonance .nup file, with the v1.0.1 update inside. "
+                                          "It's extracted once into the data folder (8.6 GB), then building runs once on "
+                                          "your PC."
+                                        : "Select the folder containing your extracted Final Fantasy Resonance v1.0.1 files "
+                                          "(exefs and romfs). Building runs once on your PC.");
             ImGui::SetWindowFontScale(1.0f);
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
 
-            ImGui::TextColored(echo_ui::kText, "Game folder (exefs & romfs)");
             ImGui::BeginDisabled(busy);
+            if (ImGui::RadioButton("Extracted folder", !nup_mode)) nup_mode = false;
+            ImGui::SameLine(0.0f, 24.0f * scale);
+            if (ImGui::RadioButton(".nup file", nup_mode)) nup_mode = true;
+            ImGui::Spacing();
+
             const float browse_w = 112.0f * scale;
-            ImGui::PushItemWidth(-(browse_w + 14.0f * scale));
-            ImGui::InputText("##game_dir", game_buf, sizeof(game_buf));
-            ImGui::PopItemWidth();
-            ImGui::SameLine();
-            if (echo_ui::secondary_button("Browse...##game", ImVec2(browse_w, 0))) {
-                std::string picked = pick_directory_dialog("Choose Game Folder (with exefs and romfs)");
-                if (!picked.empty()) snprintf(game_buf, sizeof(game_buf), "%s", picked.c_str());
+            if (!nup_mode) {
+                ImGui::TextColored(echo_ui::kText, "Game folder (exefs & romfs)");
+                ImGui::PushItemWidth(-(browse_w + 14.0f * scale));
+                ImGui::InputText("##game_dir", folder_buf, sizeof(folder_buf));
+                ImGui::PopItemWidth();
+                ImGui::SameLine();
+                if (echo_ui::secondary_button("Browse...##game", ImVec2(browse_w, 0))) {
+                    std::string picked = pick_directory_dialog("Choose Game Folder (with exefs and romfs)");
+                    if (!picked.empty()) snprintf(folder_buf, sizeof(folder_buf), "%s", picked.c_str());
+                }
+            } else {
+                ImGui::TextColored(echo_ui::kText, "Game file (.nup)");
+                ImGui::PushItemWidth(-(browse_w + 14.0f * scale));
+                ImGui::InputText("##game_nup", nup_buf, sizeof(nup_buf));
+                ImGui::PopItemWidth();
+                ImGui::SameLine();
+                if (echo_ui::secondary_button("Browse...##nup", ImVec2(browse_w, 0))) {
+                    std::string picked = pick_file_dialog("Choose the game (.nup)", "nup");
+                    if (!picked.empty()) snprintf(nup_buf, sizeof(nup_buf), "%s", picked.c_str());
+                }
             }
             ImGui::EndDisabled();
 
+            const bool file_changed = nup_mode && nup_applied != nup_buf;
             ImGui::SetWindowFontScale(0.90f);
-            ImGui::TextColored(game_ok ? echo_ui::kSuccess : echo_ui::kWarning, "%s", val_msg.c_str());
+            if (!nup_mode || (game_ok && !file_changed)) {
+                ImGui::TextColored(game_ok ? echo_ui::kSuccess : echo_ui::kWarning, "%s", val_msg.c_str());
+            } else if (!nup_buf[0]) {
+                ImGui::TextColored(echo_ui::kWarning, "Choose a .nup file with the game and its v1.0.1 update inside.");
+            } else if (game_ok) {
+                ImGui::TextColored(echo_ui::kWarning, "The file changed. Rebuild Game extracts it again.");
+            } else if (dir_ok(game_buf) && !file_changed) {
+                ImGui::TextColored(echo_ui::kWarning, "%s", val_msg.c_str());
+            } else {
+                ImGui::TextColored(echo_ui::kTextMuted, "Set up & Play extracts it and builds the game.");
+            }
             ImGui::SetWindowFontScale(1.0f);
 
             ImGui::Spacing();
@@ -1357,7 +1445,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                     ImGui::SetCursorPosX(right_x);
                 }
 
-                ImGui::BeginDisabled(!game_ok);
+                ImGui::BeginDisabled(nup_mode ? !nup_buf[0] : !game_ok);
                 const char* build_label = ready ? "Rebuild Game" : "Set up & Play";
                 bool trigger_build = false;
                 if (ready) {
@@ -1370,11 +1458,19 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                 }
                 if (trigger_build) {
                     save_custom_data_dir(data_buf);
+                    if (nup_mode) snprintf(game_buf, sizeof(game_buf), "%s", extracted_game_dir().c_str());
                     save_game_dir(game_buf);
                     if (paths.is_appimage || access(paths.tools_root.c_str(), W_OK) != 0) paths.work_root = data_buf;
                     show_details = false;
-                    start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake,
-                                       plan.clean_all_obj, plan.clean_entry_obj);
+                    if (nup_mode) {
+                        nup_applied = nup_buf;
+                        save_nup_input(nup_applied);
+                        start_nup_build_thread(state, paths, nup_applied, game_buf, do_gen, do_jt, do_cmake,
+                                               plan.clean_all_obj, plan.clean_entry_obj);
+                    } else {
+                        start_build_thread(state, paths, game_buf, do_gen, do_jt, do_cmake,
+                                           plan.clean_all_obj, plan.clean_entry_obj);
+                    }
                 }
                 ImGui::EndDisabled();
 
@@ -1573,13 +1669,41 @@ extern "C" bool echo_gamelib_needs_update(const char* game_dir, char* out_reason
     return true;
 }
 
-extern "C" int echo_prepare_headless(const char* game_dir_c) {
-    std::string game_dir = game_dir_c ? game_dir_c : "";
-    std::string msg;
-    if (!validate_game_dir(game_dir, msg)) {
-        fprintf(stdout, "wrong-input game %s\n", msg.c_str());
+extern "C" int echo_prepare_headless(const char* game_c) {
+    std::string game_dir = game_c ? game_c : "";
+    auto wrong_input = [](const std::string& why) {
+        fprintf(stdout, "wrong-input game %s\n", why.c_str());
         fflush(stdout);
         return 1;
+    };
+
+    BuildState state;
+    const bool from_nup = is_nup_path(game_dir);
+    if (from_nup) {
+        try {
+            bool extracted = false;
+            extract_nup(state, game_dir, [&](float fraction, const char* text) {
+                extracted = true;
+                print_progress(fraction * kExtractShare, text);
+            });
+            if (extracted) g_progress_done_before = kExtractShare;
+        } catch (const nup::Error& e) {
+            return wrong_input(e.what());
+        } catch (const std::exception& e) {
+            fprintf(stderr, "Couldn't read the game file: %s\n", e.what());
+            fflush(stderr);
+            return 1;
+        }
+        game_dir = extracted_game_dir();
+    }
+
+    std::string msg;
+    if (!validate_game_dir(game_dir, msg)) {
+        if (from_nup) {
+            return wrong_input("The game has to be v1.0.1, and this .nup doesn't have that update in it. Make the .nup "
+                               "again with the update.");
+        }
+        return wrong_input(msg);
     }
 
     LauncherPaths paths = detect_paths();
@@ -1595,7 +1719,6 @@ extern "C" int echo_prepare_headless(const char* game_dir_c) {
     bool do_jt = plan.do_jt;
     bool do_cmake = true;
 
-    BuildState state;
     if (!run_build_sync(state, paths, game_dir, do_gen, do_jt, do_cmake,
                         plan.clean_all_obj, plan.clean_entry_obj, true)) {
         fprintf(stderr, "%s\n", state.get_status().c_str());
