@@ -170,6 +170,9 @@ Enabled/disabled state is persisted in `$NIER_DATA/disabled_mods.txt` and can be
 - **[LASRecomp](https://github.com/peiikai/LASRecomp)** (MIT) — by Peiikai; static recompilation toolchain, NSO parser, and AArch64-to-C lifter architecture.
 - **[resonance-recomp](https://github.com/yuurhakids-blip/resonance-recomp)** (GPL-3.0-or-later) — NVN-over-Vulkan runtime, Eden shader recompiler integration, FSR 1 upscaling, `lsfg-vk` integration, and *Final Fantasy Resonance* runtime compatibility layer.
 
+### Modding Ecosystem
+- **[UE4SS (RE-UE4SS)](https://github.com/UE4SS-RE/RE-UE4SS)** (MIT) — the Unreal Engine scripting API and mod ecosystem (`enabled.txt`, `Scripts/main.lua`, `FindFirstOf`, `RegisterHook`, etc.) that `echo-recomp`'s built-in `ue4ss_mini` LuaJIT runtime targets for compatibility with PC Lua mods.
+
 ### Build & Runtime Dependencies
 | Component | Use | License |
 | --- | --- | --- |
