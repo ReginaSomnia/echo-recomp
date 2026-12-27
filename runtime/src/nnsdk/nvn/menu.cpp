@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
 #include "nnsdk/nvn/commands.h"
@@ -42,6 +43,13 @@ void echo_fs_reload_mods(void);
 namespace {
 
 std::atomic<bool> g_open{false};
+std::atomic<bool> g_focus_content_pending{false};
+bool g_focus_footer_pending = false;
+bool g_restore_content_nav_pending = false;
+ImGuiID g_prev_content_nav_id = 0;
+ImGuiID g_last_content_nav_id = 0;
+ImGuiWindow* g_last_content_nav_win = nullptr;
+int g_down_wait = 0;
 std::atomic<bool> g_settings_loaded{false};
 std::atomic<float> g_volume{1.0f};
 std::atomic<bool> g_mute{false};
@@ -300,6 +308,18 @@ void draw_slider_int_row(const char* id, const char* title, const char* desc, in
     if (ImGui::SliderInt(id, step, min_s, max_s, fmt)) {
         *changed_out = true;
     }
+    // Allow direct D-Pad Left/Right adjustment when focused so gamepad users don't get stuck in slider edit mode.
+    if (ImGui::IsItemFocused() && !ImGui::IsItemActive()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, true)) {
+            *step = std::clamp(*step - 1, min_s, max_s);
+            *changed_out = true;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true) ||
+                   ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, true)) {
+            *step = std::clamp(*step + 1, min_s, max_s);
+            *changed_out = true;
+        }
+    }
 
     ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
     if (divider_after) {
@@ -324,6 +344,19 @@ void draw_slider_float_row(const char* id, const char* title, const char* desc, 
     ImGui::SetNextItemWidth(ctrl_w);
     if (ImGui::SliderFloat(id, val, min_v, max_v, fmt)) {
         *changed_out = true;
+    }
+    // Allow direct D-Pad Left/Right adjustment when focused so gamepad users don't get stuck in slider edit mode.
+    if (ImGui::IsItemFocused() && !ImGui::IsItemActive()) {
+        const float step = (max_v - min_v) * 0.05f;
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft, true)) {
+            *val = std::clamp(*val - step, min_v, max_v);
+            *changed_out = true;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true) ||
+                   ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight, true)) {
+            *val = std::clamp(*val + step, min_v, max_v);
+            *changed_out = true;
+        }
     }
 
     ImGui::SetCursorPos(ImVec2(start_x, std::max(end_y, row_y + 36.0f * scale) + 6.0f * scale));
@@ -548,7 +581,8 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     // Left navigation rail
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.048f, 0.058f, 0.088f, 0.99f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 20.0f * scale));
-    ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::BeginChild("##sidebar", ImVec2(sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding,
+                      ImGuiWindowFlags_NoNav);
     echo_ui::push_bold(g_fonts);
     ImGui::SetWindowFontScale(1.06f);
     ImGui::TextColored(echo_ui::kAccent, "ECHO-RECOMP");
@@ -561,10 +595,20 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     echo_ui::draw_row_divider(0.24f);
     ImGui::Dummy(ImVec2(0, 6.0f * scale));
 
+    constexpr int kNumTabs = 5;
     int next_tab = g_active_tab;
+    if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) {
+            next_tab = (g_active_tab + kNumTabs - 1) % kNumTabs;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) {
+            next_tab = (g_active_tab + 1) % kNumTabs;
+        } else if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) && !ImGui::IsAnyItemActive()) {
+            open = false;
+        }
+    }
     const float btn_w = sidebar_w - 32.0f * scale;
     const float btn_h = 40.0f * scale;
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < kNumTabs; ++i) {
         if (g_active_tab == i) echo_ui::push_bold(g_fonts);
         if (draw_nav_button(tabs[i], g_active_tab == i, btn_w, btn_h)) {
             next_tab = i;
@@ -589,8 +633,16 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.065f, 0.078f, 0.112f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f * scale, 20.0f * scale));
     ImGui::BeginChild("##content", ImVec2(w - sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
-    if (next_tab != g_active_tab) {
+    const bool force_focus = g_focus_content_pending.exchange(false, std::memory_order_acq_rel);
+    bool focus_first_item = false;
+    if (next_tab != g_active_tab || force_focus) {
         ImGui::SetScrollY(0.0f);
+        ImGui::SetWindowFocus();
+        g_prev_content_nav_id = 0;
+        g_last_content_nav_id = 0;
+        g_last_content_nav_win = nullptr;
+        g_down_wait = 0;
+        focus_first_item = true;
     }
 
     // Active tab header
@@ -605,8 +657,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         // DISPLAY CARD
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_display", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("DISPLAY", scale);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         Uint32 flags = win ? SDL_GetWindowFlags(win) : 0;
         bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
@@ -672,7 +729,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         // PERFORMANCE & QUALITY CARD
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_quality", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("PERFORMANCE & IMAGE QUALITY", scale);
 
         bool show_fps = !flag_exists("sin_fps");
@@ -774,8 +831,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     } else if (g_active_tab == 1) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_audio", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("AUDIO OUTPUT", scale);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         float vol_pct = g_volume.load(std::memory_order_relaxed) * 100.0f;
         bool vol_changed = false;
@@ -799,8 +861,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     } else if (g_active_tab == 2) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_gameplay", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("QUALITY OF LIFE", scale);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         int rate = g_encounter_rate.load(std::memory_order_relaxed);
         int step = std::clamp((rate + 12) / 25, 0, 12);
@@ -866,8 +933,13 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     } else if (g_active_tab == 3) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_fixes", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         draw_section_label("GRAPHICS COMPATIBILITY FIXES", scale, true);
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
 
         bool fragdepth_fix = !flag_exists("sin_bias_fragdepth");
         if (echo_ui::setting_toggle_row("##m_fd", "FragDepth Prepass Match Fix",
@@ -885,6 +957,11 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         ImGui::EndChild();
         ImGui::PopStyleVar();
     } else if (g_active_tab == 4) {
+        if (focus_first_item) {
+            ImGui::SetKeyboardFocusHere();
+            if (GImGui) GImGui->NavCursorVisible = true;
+            focus_first_item = false;
+        }
         // Header row with folder path and Refresh button
         {
             const float start_x = ImGui::GetCursorPosX();
@@ -919,7 +996,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         // LayeredFS Mods card
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods_layered", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         char lfs_title[64];
         snprintf(lfs_title, sizeof(lfs_title), "LAYEREDFS MODS (%zu)", layered_idx.size());
         draw_section_label(lfs_title, scale, true);
@@ -945,7 +1022,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         // UE4SS (Lua) Mods card
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_mods_ue4ss", ImVec2(0, 0),
-                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY);
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
         char ue4ss_title[64];
         snprintf(ue4ss_title, sizeof(ue4ss_title), "UE4SS (LUA) MODS (%zu)", ue4ss_idx.size());
         draw_section_label(ue4ss_title, scale, true);
@@ -976,6 +1053,43 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
     // Bottom breathing room inside scroll container
     ImGui::Dummy(ImVec2(0, 14.0f * scale));
+
+    const bool content_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+    const bool no_modal = !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && !ImGui::IsAnyItemActive();
+    if (g_restore_content_nav_pending) {
+        g_restore_content_nav_pending = false;
+        if (g_last_content_nav_id != 0 && g_last_content_nav_win != nullptr) {
+            ImGui::FocusWindow(g_last_content_nav_win);
+            ImGui::SetFocusID(g_last_content_nav_id, g_last_content_nav_win);
+            if (GImGui) {
+                GImGui->NavCursorVisible = true;
+                GImGui->NavHighlightItemUnderNav = true;
+            }
+        } else {
+            ImGui::SetWindowFocus();
+        }
+        g_down_wait = 0;
+    } else if (content_focused && no_modal) {
+        const ImGuiID cur_nav = GImGui ? GImGui->NavId : 0;
+        if (cur_nav != 0 && GImGui && GImGui->NavWindow) {
+            g_last_content_nav_id = cur_nav;
+            g_last_content_nav_win = GImGui->NavWindow;
+        }
+        if (g_down_wait > 0) {
+            g_down_wait--;
+            if (g_down_wait == 0 && cur_nav != 0 && cur_nav == g_prev_content_nav_id) {
+                g_focus_footer_pending = true;
+            }
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown, false) ||
+            ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown, false)) {
+            g_prev_content_nav_id = cur_nav;
+            g_down_wait = 2;
+        }
+    } else {
+        g_down_wait = 0;
+    }
+
     ImGui::EndChild();
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
@@ -993,21 +1107,37 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     echo_ui::draw_keycap_hint("Esc", "Close", scale);
     ImGui::SameLine(0.0f, 16.0f * scale);
     echo_ui::draw_keycap_hint("F11", "Fullscreen", scale);
+    ImGui::SameLine(0.0f, 16.0f * scale);
+    echo_ui::draw_keycap_hint("L/R", "Tabs", scale);
+    ImGui::SameLine(0.0f, 16.0f * scale);
+    echo_ui::draw_keycap_hint("B", "Close", scale);
 
     const float btn_y = body_h + (footer_h - 34.0f * scale) * 0.5f;
     ImGui::SetCursorPos(ImVec2(w - 236.0f * scale, btn_y));
+    if (g_focus_footer_pending) {
+        ImGui::SetWindowFocus();
+        ImGui::SetKeyboardFocusHere();
+        g_focus_footer_pending = false;
+    }
     if (echo_ui::secondary_button("Restart", ImVec2(108.0f * scale, 34.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
             fflush(NULL);
             plat_restart(g_launch_argv);
         }
     }
+    const bool restart_focused = ImGui::IsItemFocused();
     ImGui::SetCursorPos(ImVec2(w - 118.0f * scale, btn_y));
     echo_ui::push_bold(g_fonts);
     if (echo_ui::primary_button("Close", ImVec2(98.0f * scale, 34.0f * scale))) {
         open = false;
     }
+    const bool close_focused = ImGui::IsItemFocused();
     echo_ui::pop_bold(g_fonts);
+    if ((restart_focused || close_focused) &&
+        (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp, false) ||
+         ImGui::IsKeyPressed(ImGuiKey_GamepadLStickUp, false))) {
+        g_restore_content_nav_pending = true;
+    }
 
     ImGui::End();
 
@@ -1041,6 +1171,9 @@ void echo_menu_toggle(void) {
     bool prev = g_open.load(std::memory_order_relaxed);
     bool next = !prev;
     g_open.store(next, std::memory_order_release);
+    if (next) {
+        g_focus_content_pending.store(true, std::memory_order_release);
+    }
     if (SDL_Window* win = hle_vi_get_window()) {
         Uint32 flags = SDL_GetWindowFlags(win);
         bool is_fs = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
