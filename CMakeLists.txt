@@ -103,6 +103,7 @@ add_executable(echo_recomp
     runtime/src/hle_movie.c
     runtime/src/niagara_vm.c
     runtime/src/ue4ss_mini.c
+    runtime/src/patch_loader.c
     runtime/src/plugin_loader.c
     runtime/src/nnsdk_compat.cpp
     ${PLAT_SOURCES}

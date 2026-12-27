@@ -4,6 +4,7 @@
 #include "rt.h"
 #include "gamelib.h"
 #include "launcher.h"
+#include "patch_loader.h"
 #include "plugin_loader.h"
 
 static void call_guest(Cpu *c, uint64_t addr) {
@@ -181,6 +182,7 @@ int main(int argc, char **argv) {
     dispatch_init();
 
     loader_load(exefs);
+    patch_loader_init();
     plugin_loader_init();
 
     Cpu cpu;

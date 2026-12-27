@@ -61,3 +61,28 @@ $NIER_DATA/mods/<ModName>/shaders/4a8fd44bc135f16a.spv
 `echo-recomp` validates the file size (`20 bytes .. 16 MB`, multiple of 4) and SPIR-V magic header (`0x07230203`), replaces the translated module before `vkCreateShaderModule()`, and recomputes `spirv_id` for pipeline caching.
 
 When no enabled mod has a `shaders/` directory, the lookup is a single empty-map check with zero filesystem I/O.
+
+---
+
+## 3. Declarative Data / Rodata Patches (`patches/*.ini`)
+
+For simple constant/table edits in guest memory (`.rodata` / `.data`), enabled mods can place `.ini` patch files under:
+
+```text
+$NIER_DATA/mods/<ModName>/patches/<name>.ini
+```
+
+Example:
+```ini
+[patch]
+name = Example Data Patch
+addr = 0x7106fb1414
+expect = 74 00 2e 00
+write  = 74 00 2e 00
+```
+
+- Every patch validates that `expect` and `write` have the same length, every page is mapped (`plat_mem_read`), and the original bytes match `expect` before writing.
+- Mismatches are safely skipped and logged.
+- Multiple `[patch]` sections are supported in a single `.ini` file.
+- Set `ECHO_PATCHES=0` to disable all declarative patches globally.
+- *Note:* Because `echo-recomp` is a static recompiler, memory patches affect guest **data** (constants/tables/strings), not already-compiled C functions. For code hooks, use a Native Plugin (Section 1).
