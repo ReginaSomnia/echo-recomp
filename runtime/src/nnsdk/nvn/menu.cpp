@@ -1529,7 +1529,55 @@ struct PerfStats {
     std::string gpu_name;
 };
 
-#ifndef _WIN32
+#ifdef _WIN32
+struct WinGpuMonitor {
+    bool initialized = false;
+    HMODULE nvml = nullptr;
+    void* nvml_dev = nullptr;
+    int (*nvml_util)(void*, void*) = nullptr;
+    int (*nvml_mem)(void*, void*) = nullptr;
+
+    void init() {
+        if (initialized) return;
+        initialized = true;
+
+        // NVIDIA NVML via LoadLibraryA (no link-time dependency).
+        nvml = LoadLibraryA("nvml.dll");
+        if (!nvml) {
+            nvml = LoadLibraryA("C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll");
+        }
+        if (!nvml) return;
+        auto nvml_init = reinterpret_cast<int (*)()>(GetProcAddress(nvml, "nvmlInit_v2"));
+        auto nvml_get_handle =
+            reinterpret_cast<int (*)(unsigned int, void**)>(GetProcAddress(nvml, "nvmlDeviceGetHandleByIndex_v2"));
+        nvml_util = reinterpret_cast<int (*)(void*, void*)>(GetProcAddress(nvml, "nvmlDeviceGetUtilizationRates"));
+        nvml_mem = reinterpret_cast<int (*)(void*, void*)>(GetProcAddress(nvml, "nvmlDeviceGetMemoryInfo"));
+        if (!nvml_init || !nvml_get_handle || !nvml_util || !nvml_mem || nvml_init() != 0 ||
+            nvml_get_handle(0, &nvml_dev) != 0) {
+            FreeLibrary(nvml);
+            nvml = nullptr;
+            nvml_dev = nullptr;
+            nvml_util = nullptr;
+            nvml_mem = nullptr;
+        }
+    }
+
+    void sample(PerfStats& stats) {
+        init();
+        if (nvml_dev && nvml_util && nvml_mem) {
+            struct { unsigned int gpu, memory; } util{};
+            struct { unsigned long long total, free, used; } mem{};
+            if (nvml_util(nvml_dev, &util) == 0) {
+                stats.gpu_pct = static_cast<int>(std::min<unsigned int>(util.gpu, 100));
+            }
+            if (nvml_mem(nvml_dev, &mem) == 0 && mem.total > 0) {
+                stats.vram_used_mb = static_cast<float>(mem.used) / (1024.0f * 1024.0f);
+                stats.vram_total_mb = static_cast<float>(mem.total) / (1024.0f * 1024.0f);
+            }
+        }
+    }
+};
+#else
 bool read_sysfs_u64(const std::string& path, unsigned long long* out) {
     FILE* f = fopen(path.c_str(), "r");
     if (!f) return false;
@@ -1634,6 +1682,7 @@ const PerfStats& sample_perf_stats(VkContext* vk_ctx) {
     static int64_t last_fps_ms = 0;
 #ifdef _WIN32
     static uint64_t prev_sys = 0, prev_proc = 0;
+    static WinGpuMonitor gpu_mon{};
 #else
     static uint64_t prev_total = 0, prev_proc = 0;
     static LinuxGpuMonitor gpu_mon{};
@@ -1676,6 +1725,7 @@ const PerfStats& sample_perf_stats(VkContext* vk_ctx) {
         if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
             stats.ram_mb = static_cast<float>(pmc.WorkingSetSize) / (1024.0f * 1024.0f);
         }
+        gpu_mon.sample(stats);
 #else
         uint64_t total = 0;
         if (FILE* f = fopen("/proc/stat", "r")) {
