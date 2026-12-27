@@ -1,7 +1,7 @@
-#include <sys/mman.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "plat.h"
 #include "rt.h"
 
 Module g_modules[4];
@@ -20,10 +20,8 @@ typedef struct { uint32_t name; uint8_t info, other; uint16_t shndx; uint64_t va
 typedef struct { uint64_t off, info; int64_t addend; } Elf64Rela;
 
 void plat_reserve_guest(void) {
-    void *p = mmap((void *)GUEST_LO, GUEST_SIZE, PROT_NONE,
-                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (p == MAP_FAILED) {
-        FATAL("mmap guest window 0x%llx (size 0x%llx) failed\n",
+    if (!plat_mem_reserve((void *)GUEST_LO, GUEST_SIZE)) {
+        FATAL("reserve guest window 0x%llx (size 0x%llx) failed: the address range is already in use\n",
               (unsigned long long)GUEST_LO, (unsigned long long)GUEST_SIZE);
     }
 }
@@ -31,8 +29,8 @@ void plat_reserve_guest(void) {
 void plat_commit(uint64_t addr, uint64_t size) {
     uint64_t page_start = addr & ~0xFFFull;
     uint64_t page_end = (addr + size + 0xFFFull) & ~0xFFFull;
-    if (mprotect((void *)page_start, page_end - page_start, PROT_READ | PROT_WRITE) != 0) {
-        FATAL("mprotect commit 0x%llx..0x%llx failed\n",
+    if (!plat_mem_commit((void *)page_start, page_end - page_start)) {
+        FATAL("commit 0x%llx..0x%llx failed\n",
               (unsigned long long)page_start, (unsigned long long)page_end);
     }
 }
@@ -175,9 +173,12 @@ static uint64_t resolve(Module *m, uint32_t symidx) {
     Elf64Sym *s = sym(m, symidx);
     const char *name = symname(m, s);
     if (s->shndx) return m->base + s->value;
-    if (!strcmp(name, "stdin"))  return (uint64_t)(uintptr_t)&stdin;
-    if (!strcmp(name, "stdout")) return (uint64_t)(uintptr_t)&stdout;
-    if (!strcmp(name, "stderr")) return (uint64_t)(uintptr_t)&stderr;
+    // The game reads a FILE* from these addresses. stdin and friends are function calls in some C libraries
+    // (Windows), so their address can't be taken: hand out our own copies.
+    static FILE *host_stdin, *host_stdout, *host_stderr;
+    if (!strcmp(name, "stdin"))  { host_stdin = stdin;   return (uint64_t)(uintptr_t)&host_stdin; }
+    if (!strcmp(name, "stdout")) { host_stdout = stdout; return (uint64_t)(uintptr_t)&host_stdout; }
+    if (!strcmp(name, "stderr")) { host_stderr = stderr; return (uint64_t)(uintptr_t)&host_stderr; }
     HostFn impl = hle_lookup_impl(name);
     if (impl) return hle_register(name, impl);
     uint64_t a = loader_find_symbol(name);

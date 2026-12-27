@@ -24,7 +24,14 @@ static inline void __attribute__((format(printf, 1, 2))) rt_log(const char *fmt,
 }
 
 #define LOG(...) rt_log(__VA_ARGS__)
+#ifdef _WIN32
+// Windows keeps the text for crash.log too (plat_win.c): started from Explorer, the console closes before anyone reads it.
+void plat_note_fatal(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+const char *plat_fatal_text(void);
+#define FATAL(...) do { rt_log("FATAL: " __VA_ARGS__); plat_note_fatal(__VA_ARGS__); abort(); } while (0)
+#else
 #define FATAL(...) do { rt_log("FATAL: " __VA_ARGS__); abort(); } while (0)
+#endif
 
 // Guest address space layout (1:1 guest == host on Linux x86-64)
 #define GUEST_LO          0x7100000000ull
@@ -54,6 +61,9 @@ extern Module g_modules[4];
 extern int g_nmodules;
 extern const char *g_game_dir;
 
+// Logs the crash (signal or exception, guest registers, host stack) and ends the process: crash_posix.c, crash_win.c.
+void crash_handler_install(void);
+
 void plat_reserve_guest(void);
 void plat_commit(uint64_t addr, uint64_t size);
 
@@ -67,4 +77,6 @@ void dispatch_add_table(const uint64_t *addrs, const GuestFn *fns, uint64_t coun
 GuestFn dispatch_lookup(uint64_t addr);
 uint64_t hle_register(const char *name, HostFn fn);
 HostFn hle_lookup_impl(const char *name);
+// How many HLE_FUNC entries the program has (hle_registry.c).
+size_t hle_impl_count(void);
 const char *hle_name_at(uint64_t pc);

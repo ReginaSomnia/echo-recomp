@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#ifdef _WIN32
+#include <cstdlib>
+#include <string>
+#endif
 
 #include "imgui.h"
 
@@ -55,6 +59,14 @@ inline const char* first_existing_file(const char* const* candidates, size_t cou
     return nullptr;
 }
 
+#ifdef _WIN32
+// No /usr/share/fonts on Windows. Segoe UI and Consolas come with every install, in %SystemRoot%\Fonts
+inline std::string windows_font(const char* file) {
+    const char* root = getenv("SystemRoot");
+    return std::string(root && root[0] ? root : "C:/Windows") + "/Fonts/" + file;
+}
+#endif
+
 inline UiFonts load_ui_fonts() {
     static const ImWchar kGlyphRanges[] = {
         0x0020, 0x00FF,  // Basic Latin + Latin Supplement (includes ·)
@@ -62,6 +74,14 @@ inline UiFonts load_ui_fonts() {
         0x2190, 0x2193,  // Arrows ← ↑ → ↓
         0,
     };
+#ifdef _WIN32
+    static const std::string win_regular = windows_font("segoeui.ttf");
+    static const std::string win_bold = windows_font("segoeuib.ttf");
+    static const std::string win_mono = windows_font("consola.ttf");
+    static const char* kRegularCandidates[] = {win_regular.c_str()};
+    static const char* kBoldCandidates[] = {win_bold.c_str()};
+    static const char* kMonoCandidates[] = {win_mono.c_str()};
+#else
     static const char* kRegularCandidates[] = {
         "/usr/share/fonts/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
@@ -86,6 +106,7 @@ inline UiFonts load_ui_fonts() {
         "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
     };
+#endif
 
     ImGuiIO& io = ImGui::GetIO();
     UiFonts out{};

@@ -1,4 +1,5 @@
 #include "hle.h"
+#include "plat.h"
 #include <langinfo.h>
 #include <locale.h>
 #include <math.h>
@@ -114,15 +115,16 @@ HLE_FUNC("__assert_fail", hle_assert_fail) {
 }
 HLE_FUNC("exit", hle_exit) { LOG("[hle] guest called exit(%d)\n", (int)c->x[0]); exit((int)c->x[0]); }
 
+// The game's long is 64 bits. The host's isn't everywhere (Windows), so these go through the long long versions.
 HLE_FUNC("strtol", hle_strtol) {
     char *end = NULL;
-    long v = strtol((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
+    long long v = strtoll((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
     if (c->x[1]) ST64(c->x[1], (uint64_t)(uintptr_t)end);
     c->x[0] = (uint64_t)(int64_t)v;
 }
 HLE_FUNC("strtoul", hle_strtoul) {
     char *end = NULL;
-    unsigned long v = strtoul((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
+    unsigned long long v = strtoull((const char *)(uintptr_t)c->x[0], c->x[1] ? &end : NULL, (int)c->x[2]);
     if (c->x[1]) ST64(c->x[1], (uint64_t)(uintptr_t)end);
     c->x[0] = (uint64_t)v;
 }
@@ -139,9 +141,9 @@ HLE_FUNC("strtoull", hle_strtoull) {
     c->x[0] = (uint64_t)v;
 }
 HLE_FUNC("atoi", hle_atoi) { c->x[0] = (uint64_t)(int64_t)atoi((const char *)(uintptr_t)c->x[0]); }
-HLE_FUNC("atol", hle_atol) { c->x[0] = (uint64_t)(int64_t)atol((const char *)(uintptr_t)c->x[0]); }
-HLE_FUNC("srand", hle_srand) { srand((unsigned int)c->x[0]); }
-HLE_FUNC("rand", hle_rand) { c->x[0] = (uint64_t)(int64_t)rand(); }
+HLE_FUNC("atol", hle_atol) { c->x[0] = (uint64_t)(int64_t)atoll((const char *)(uintptr_t)c->x[0]); }
+HLE_FUNC("srand", hle_srand) { plat_guest_srand((unsigned int)c->x[0]); }
+HLE_FUNC("rand", hle_rand) { c->x[0] = (uint64_t)(int64_t)plat_guest_rand(); }
 
 static inline float get_f32(Cpu *c, int i) { float f; memcpy(&f, &c->v[i], 4); return f; }
 static inline void set_f32(Cpu *c, int i, float f) { uint32_t u; memcpy(&u, &f, 4); c->v[i] = u; }
@@ -223,16 +225,21 @@ HLE_FUNC("ldexpf", hle_ldexpf) { set_f32(c, 0, ldexpf(get_f32(c, 0), (int)c->x[0
 HLE_FUNC("exp2f", hle_exp2f) { set_f32(c, 0, exp2f(get_f32(c, 0))); }
 HLE_FUNC("exp2", hle_exp2) { set_f64(c, 0, exp2(get_f64(c, 0))); }
 HLE_FUNC("_ZN2nn4diag6detail11NotNullImplEm", hle_diag_notnull) { c->x[0] = (c->x[0] != 0) ? 1ull : 0ull; }
-HLE_FUNC("multimedia_Alloc", hle_mm_alloc) { c->x[0] = (uint64_t)(uintptr_t)calloc(1, c->x[0] ? (size_t)c->x[0] : 1); }
+// These 4 share one heap (plat_aligned_*): the game frees and resizes the blocks of both Alloc and AllocAlign with
+// the same Free and Realloc, and not every host's free() takes an aligned block.
+HLE_FUNC("multimedia_Alloc", hle_mm_alloc) {
+    size_t sz = c->x[0] ? (size_t)c->x[0] : 1;
+    c->x[0] = (uint64_t)(uintptr_t)plat_aligned_zalloc(sz);
+}
 HLE_FUNC("multimedia_AllocAlign", hle_mm_alloc_align) {
     size_t sz = c->x[0] ? (size_t)c->x[0] : 16;
     size_t al = c->x[1] >= 16 ? (size_t)c->x[1] : 16;
-    void *p = NULL;
-    if (posix_memalign(&p, al, sz) == 0 && p) memset(p, 0, sz);
+    void *p = plat_aligned_alloc(al, sz);
+    if (p) memset(p, 0, sz);
     c->x[0] = (uint64_t)(uintptr_t)p;
 }
-HLE_FUNC("multimedia_Free", hle_mm_free) { free((void *)(uintptr_t)c->x[0]); }
-HLE_FUNC("multimedia_Realloc", hle_mm_realloc) { c->x[0] = (uint64_t)(uintptr_t)realloc((void *)(uintptr_t)c->x[0], c->x[1] ? (size_t)c->x[1] : 1); }
+HLE_FUNC("multimedia_Free", hle_mm_free) { plat_aligned_free((void *)(uintptr_t)c->x[0]); }
+HLE_FUNC("multimedia_Realloc", hle_mm_realloc) { c->x[0] = (uint64_t)(uintptr_t)plat_aligned_realloc((void *)(uintptr_t)c->x[0], c->x[1] ? (size_t)c->x[1] : 1); }
 HLE_FUNC("strncasecmp", hle_strncasecmp) {
     const char *s1 = (const char *)(uintptr_t)c->x[0];
     const char *s2 = (const char *)(uintptr_t)c->x[1];
@@ -386,6 +393,7 @@ static int aa64_format(char *dst, size_t n, const char *fmt, Aa64FmtArgs *a) {
             }
         }
         int is_64 = 0;
+        size_t length_at = slen;
         while ((*p == 'l' || *p == 'h' || *p == 'j' || *p == 'z' || *p == 't' || *p == 'L') && slen < sizeof(spec) - 4) {
             if (*p == 'l' || *p == 'j' || *p == 'z' || *p == 't') is_64 = 1;
             spec[slen++] = *p++;
@@ -398,6 +406,13 @@ static int aa64_format(char *dst, size_t n, const char *fmt, Aa64FmtArgs *a) {
             break;
         }
         char conv = *p++;
+        // Integers are handed to snprintf as long long, so the length says ll: the game's l, j, z and t are
+        // all 64 bits, the host's l isn't everywhere.
+        if (is_64 && strchr("diouxX", conv)) {
+            slen = length_at;
+            spec[slen++] = 'l';
+            spec[slen++] = 'l';
+        }
         spec[slen++] = conv;
         spec[slen] = '\0';
 

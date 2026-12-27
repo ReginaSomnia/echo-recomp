@@ -1,11 +1,12 @@
 #include "gamelib.h"
 
 #include <dlfcn.h>
-#include <libgen.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "plat.h"
 
 static void *g_lib_handle = NULL;
 static const EchoGameLibTables *g_tables = NULL;
@@ -16,13 +17,7 @@ static bool file_exists(const char *path) {
 }
 
 static bool get_exe_dir(char *out, size_t out_size) {
-    char buf[1024];
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (n <= 0) return false;
-    buf[n] = '\0';
-    char *dir = dirname(buf);
-    snprintf(out, out_size, "%s", dir);
-    return true;
+    return plat_exe_dir(out, out_size);
 }
 
 bool gamelib_find(const char *game_dir, char *out, size_t out_size) {

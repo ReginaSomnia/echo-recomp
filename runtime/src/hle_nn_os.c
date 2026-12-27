@@ -2,9 +2,9 @@
 #include <SDL2/SDL.h>
 #include <errno.h>
 #include <pthread.h>
-#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+#include "plat.h"
 
 // Keyed O(1) hash map so we never overflow guest nn::os::MutexType structs
 #define MAX_GUEST_MUTEXES 131072u /* power of 2 */
@@ -148,13 +148,13 @@ HLE_FUNC("pthread_mutex_init", hle_pthread_mutex_init) {
 }
 HLE_FUNC("pthread_mutex_destroy", hle_pthread_mutex_destroy) { c->x[0] = 0; }
 HLE_FUNC("pthread_mutex_lock", hle_pthread_mutex_lock) {
-    c->x[0] = (uint64_t)pthread_mutex_lock(get_or_create_mutex(c->x[0], false));
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_mutex_lock(get_or_create_mutex(c->x[0], false)));
 }
 HLE_FUNC("pthread_mutex_trylock", hle_pthread_mutex_trylock) {
-    c->x[0] = (uint64_t)pthread_mutex_trylock(get_or_create_mutex(c->x[0], false));
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_mutex_trylock(get_or_create_mutex(c->x[0], false)));
 }
 HLE_FUNC("pthread_mutex_unlock", hle_pthread_mutex_unlock) {
-    c->x[0] = (uint64_t)pthread_mutex_unlock(get_or_create_mutex(c->x[0], false));
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_mutex_unlock(get_or_create_mutex(c->x[0], false)));
 }
 HLE_FUNC("pthread_once", hle_pthread_once) {
     uint32_t *once = (uint32_t *)(uintptr_t)c->x[0];
@@ -213,8 +213,8 @@ HLE_FUNC("_ZN2nn2os36GetVirtualAddressMemoryResourceUsageEv", hle_nn_os_va_usage
 HLE_FUNC("_ZN2nn2os21AllocateAddressRegionEPmm", hle_nn_os_alloc_addr_region) {
     uint64_t *out = (uint64_t *)(uintptr_t)c->x[0];
     size_t sz = (size_t)c->x[1];
-    void *p = mmap(NULL, sz, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (p == MAP_FAILED) {
+    void *p = plat_mem_reserve(NULL, sz);
+    if (!p) {
         c->x[0] = MAKE_RESULT(3, 8);
         return;
     }
@@ -225,7 +225,7 @@ HLE_FUNC("_ZN2nn2os21AllocateAddressRegionEPmm", hle_nn_os_alloc_addr_region) {
 HLE_FUNC("_ZN2nn2os19AllocateMemoryPagesEmm", hle_nn_os_alloc_mem_pages) {
     uint64_t addr = c->x[0];
     size_t sz = (size_t)c->x[1];
-    if (mprotect((void *)(uintptr_t)addr, sz, PROT_READ | PROT_WRITE) != 0) {
+    if (!plat_mem_commit((void *)(uintptr_t)addr, sz)) {
         c->x[0] = MAKE_RESULT(3, 8);
         return;
     }
@@ -235,20 +235,19 @@ HLE_FUNC("_ZN2nn2os19AllocateMemoryPagesEmm", hle_nn_os_alloc_mem_pages) {
 HLE_FUNC("_ZN2nn2os15FreeMemoryPagesEmm", hle_nn_os_free_mem_pages) {
     uint64_t addr = c->x[0];
     size_t sz = (size_t)c->x[1];
-    madvise((void *)(uintptr_t)addr, sz, MADV_DONTNEED);
-    mprotect((void *)(uintptr_t)addr, sz, PROT_NONE);
+    plat_mem_decommit((void *)(uintptr_t)addr, sz);
     c->x[0] = RES_OK;
 }
 
 HLE_FUNC("_ZN2nn2os17SetMemoryHeapSizeEm", hle_nn_os_set_heap_size) {
     size_t sz = (size_t)c->x[0];
     if (!g_nn_heap_base) {
-        void *p = mmap(NULL, 0xCD500000ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-        if (p == MAP_FAILED) { c->x[0] = MAKE_RESULT(3, 8); return; }
+        void *p = plat_mem_reserve(NULL, 0xCD500000ull);
+        if (!p) { c->x[0] = MAKE_RESULT(3, 8); return; }
         g_nn_heap_base = (uint64_t)(uintptr_t)p;
     }
     if (sz > g_nn_heap_size) {
-        mprotect((void *)(uintptr_t)(g_nn_heap_base + g_nn_heap_size), sz - g_nn_heap_size, PROT_READ | PROT_WRITE);
+        plat_mem_commit((void *)(uintptr_t)(g_nn_heap_base + g_nn_heap_size), sz - g_nn_heap_size);
     }
     g_nn_heap_size = sz;
     c->x[0] = RES_OK;
@@ -257,14 +256,14 @@ HLE_FUNC("_ZN2nn2os17SetMemoryHeapSizeEm", hle_nn_os_set_heap_size) {
 HLE_FUNC("_ZN2nn2os19AllocateMemoryBlockEPmm", hle_nn_os_alloc_mem_block) {
     uint64_t *out = (uint64_t *)(uintptr_t)c->x[0];
     size_t sz = (size_t)c->x[1];
-    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p == MAP_FAILED) { c->x[0] = MAKE_RESULT(3, 8); return; }
+    void *p = plat_mem_alloc(sz);
+    if (!p) { c->x[0] = MAKE_RESULT(3, 8); return; }
     *out = (uint64_t)(uintptr_t)p;
     c->x[0] = RES_OK;
 }
 
 HLE_FUNC("_ZN2nn2os15FreeMemoryBlockEmm", hle_nn_os_free_mem_block) {
-    munmap((void *)(uintptr_t)c->x[0], (size_t)c->x[1]);
+    plat_mem_release((void *)(uintptr_t)c->x[0], (size_t)c->x[1]);
 }
 
 HLE_FUNC("_ZN2nn2os19SetMemoryPermissionEmmNS0_16MemoryPermissionE", hle_nn_os_set_mem_perm) {
@@ -953,8 +952,8 @@ HLE_FUNC("_ZN2nn2oe14ExecuteProgramEiPKvm", hle_oe_exec_program) {
         prog_idx, (unsigned long long)c->x[1], (unsigned long long)c->x[2]);
     fflush(NULL);
     if (prog_idx == 0 && g_launch_argv && g_launch_argv[0]) {
-        execv("/proc/self/exe", g_launch_argv);
-        LOG("[oe] execv(/proc/self/exe) failed: %s\n", strerror(errno));
+        plat_restart(g_launch_argv);
+        LOG("[oe] restart failed: %s\n", strerror(errno));
     }
     _exit(0);
 }
@@ -1015,7 +1014,7 @@ HLE_FUNC("pthread_cond_clockwait", hle_pthread_cond_clockwait) {
         ts.tv_sec = real.tv_sec + (time_t)(nsec / 1000000000ull);
         ts.tv_nsec = (long)(nsec % 1000000000ull);
     }
-    c->x[0] = (uint64_t)pthread_cond_timedwait(cv, mtx, &ts);
+    c->x[0] = (uint64_t)plat_guest_errno(pthread_cond_timedwait(cv, mtx, &ts));
 }
 
 HLE_FUNC("_ZN2nn2os27InitializeConditionVariableEPNS0_21ConditionVariableTypeE", hle_os_init_cv) {

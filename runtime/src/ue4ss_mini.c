@@ -14,6 +14,9 @@
 #include <lualib.h>
 #endif
 
+/* hle_nn_fs.c: false for a mod switched off in the F1 menu */
+bool echo_fs_mod_name_enabled(const char *name);
+
 /* Confirmed UE5 Switch addresses (MAIN_BASE = 0x7101000000) */
 #define UE5_GUOBJECTARRAY    (MAIN_BASE + 0x07c8e690ull)
 #define UE5_FNAMEPOOL        (MAIN_BASE + 0x07c54940ull)
@@ -2370,6 +2373,10 @@ static void ue4ss_init_lua_locked(void) {
         "    if type(cmd) == 'string' then\n"
         "      local m = cmd:match('^%s*mkdir%s+(.+)%s+2>%s*nul%s*$')\n"
         "      if m then\n"
+        "        if package.config:sub(1, 1) == '\\\\' then\n"
+        "          m = m:gsub('/', '\\\\')\n"
+        "          return _exec('mkdir ' .. m .. ' 2>nul')\n"
+        "        end\n"
         "        m = m:gsub('\\\\', '/')\n"
         "        return _exec('mkdir -p ' .. m .. ' 2>/dev/null')\n"
         "      end\n"
@@ -2422,6 +2429,7 @@ static void ue4ss_init_lua_locked(void) {
             snprintf(script_path, sizeof(script_path), "%s/%s/Scripts/main.lua", mods_dir, de->d_name);
             if (stat(enabled_path, &st) != 0) continue;
             if (stat(script_path, &st) != 0) continue;
+            if (!echo_fs_mod_name_enabled(de->d_name)) continue;
             /* Add <mod>/Scripts/?.lua and <mods_dir>/shared/?.lua to package.path (UE4SS convention). */
             lua_getglobal(g_L, "package");
             lua_getfield(g_L, -1, "path");
@@ -2747,7 +2755,7 @@ static int ue4ss_has_enabled_lua_mod(void) {
             struct stat st;
             snprintf(enabled_path, sizeof(enabled_path), "%s/%s/enabled.txt", dirs[di], de->d_name);
             snprintf(script_path, sizeof(script_path), "%s/%s/Scripts/main.lua", dirs[di], de->d_name);
-            if (stat(enabled_path, &st) == 0 && stat(script_path, &st) == 0) {
+            if (stat(enabled_path, &st) == 0 && stat(script_path, &st) == 0 && echo_fs_mod_name_enabled(de->d_name)) {
                 closedir(d);
                 return 1;
             }

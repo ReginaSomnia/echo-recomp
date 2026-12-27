@@ -1,14 +1,14 @@
 #include "launcher.h"
+#include "launcher_build.h"
 #include "gamelib.h"
+#include "plat.h"
 #include "nnsdk/nvn/menu.h"
 #include "ui_theme.h"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
 #include <dirent.h>
-#include <signal.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 
@@ -27,6 +27,8 @@
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
+
+using namespace launcher_build;
 
 namespace {
 
@@ -85,11 +87,6 @@ void save_custom_data_dir(const std::string& path) {
         fprintf(f, "%s\n", path.c_str());
         fclose(f);
     }
-}
-
-std::string nier_data_dir() {
-    const char* d = getenv("NIER_DATA");
-    return (d && d[0]) ? std::string(d) : std::string(".");
 }
 
 void save_game_dir(const std::string& path) {
@@ -178,15 +175,8 @@ struct LauncherPaths {
 
 LauncherPaths detect_paths() {
     LauncherPaths out;
-    char exe[1024];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    std::string dir = ".";
-    if (n > 0) {
-        exe[n] = '\0';
-        std::string p(exe);
-        auto slash = p.rfind('/');
-        if (slash != std::string::npos) dir = p.substr(0, slash);
-    }
+    char exe_dir[1024];
+    std::string dir = plat_exe_dir(exe_dir, sizeof(exe_dir)) ? exe_dir : ".";
 
     const char* appimg = getenv("APPIMAGE");
     if (appimg && appimg[0]) {
@@ -200,6 +190,10 @@ LauncherPaths detect_paths() {
     } else if (file_ok(dir + "/../share/echo-recomp/tools/gen.py")) {
         out.tools_root = dir + "/../share/echo-recomp";
         out.is_appimage = true;
+    } else if (file_ok(dir + "/share/echo-recomp/tools/gen.py")) {
+        // The Windows zip: the exe at the top, the AppImage's share/ folder next to it
+        out.tools_root = dir + "/share/echo-recomp";
+        out.is_appimage = true;
     } else {
         out.tools_root = ".";
     }
@@ -210,132 +204,6 @@ LauncherPaths detect_paths() {
         out.work_root = out.tools_root;
     }
     return out;
-}
-
-std::string pick_directory_dialog(const char* title = "Choose Folder") {
-    std::string zcmd = std::string("zenity --file-selection --directory --title='") + title + "' 2>/dev/null";
-    std::string kcmd = std::string("kdialog --getexistingdirectory . '") + title + "' 2>/dev/null";
-    const char* cmds[] = {zcmd.c_str(), kcmd.c_str()};
-    for (const char* cmd : cmds) {
-        FILE* fp = popen(cmd, "r");
-        if (!fp) continue;
-        char buf[1024];
-        std::string res;
-        if (fgets(buf, sizeof(buf), fp)) {
-            res = buf;
-            while (!res.empty() && (res.back() == '\n' || res.back() == '\r')) res.pop_back();
-        }
-        int rc = pclose(fp);
-        if (rc == 0 && !res.empty()) return res;
-    }
-    return "";
-}
-
-struct BuildState {
-    std::mutex mu;
-    std::string log;
-    std::string log_path;
-    FILE* log_fp = nullptr;
-    std::atomic<bool> running{false};
-    std::atomic<bool> cancel{false};
-    std::atomic<int> active_pid{-1};
-    std::atomic<float> progress{0.0f};
-    std::string status = "Ready to set up.";
-    std::atomic<bool> finished_ok{false};
-    std::atomic<bool> failed{false};
-
-    void open_log_file() {
-        std::lock_guard lock(mu);
-        if (log_fp) {
-            fclose(log_fp);
-            log_fp = nullptr;
-        }
-        std::string dir = nier_data_dir();
-        mkdir(dir.c_str(), 0755);
-        log_path = dir + "/launcher.log";
-        log_fp = fopen(log_path.c_str(), "wb");
-    }
-
-    void close_log_file() {
-        std::lock_guard lock(mu);
-        if (log_fp) {
-            fflush(log_fp);
-            fclose(log_fp);
-            log_fp = nullptr;
-        }
-    }
-
-    void append(const std::string& line) {
-        std::lock_guard lock(mu);
-        log += line;
-        if (log.size() > 128 * 1024) {
-            log.erase(0, log.size() - 96 * 1024);
-        }
-        if (log_fp) {
-            fwrite(line.data(), 1, line.size(), log_fp);
-            fflush(log_fp);
-        }
-        fwrite(line.data(), 1, line.size(), stderr);
-        fflush(stderr);
-    }
-
-    void set_status(const std::string& s) {
-        std::lock_guard lock(mu);
-        status = s;
-    }
-
-    std::string get_status() {
-        std::lock_guard lock(mu);
-        return status;
-    }
-};
-
-int run_shell_stream(const std::string& cmd, BuildState& st) {
-    st.append("$ " + cmd + "\n");
-    int fds[2];
-    if (pipe(fds) != 0) return -1;
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(fds[0]);
-        close(fds[1]);
-        return -1;
-    }
-    if (pid == 0) {
-        dup2(fds[1], STDOUT_FILENO);
-        dup2(fds[1], STDERR_FILENO);
-        close(fds[0]);
-        close(fds[1]);
-        // Restore host LD_LIBRARY_PATH so system tools (xz, tar, curl, clang, python3)
-        // never load older bundled libraries from the AppImage (e.g. liblzma.so.5).
-        if (const char* orig_ld = getenv("ECHO_ORIG_LD_LIBRARY_PATH")) {
-            if (orig_ld[0] != '\0') {
-                setenv("LD_LIBRARY_PATH", orig_ld, 1);
-            } else {
-                unsetenv("LD_LIBRARY_PATH");
-            }
-        } else if (getenv("APPIMAGE") || getenv("APPDIR")) {
-            unsetenv("LD_LIBRARY_PATH");
-        }
-        execl("/bin/bash", "bash", "-c", cmd.c_str(), (char*)nullptr);
-        _exit(127);
-    }
-    close(fds[1]);
-    st.active_pid.store(static_cast<int>(pid), std::memory_order_release);
-    char buf[512];
-    ssize_t n;
-    while ((n = read(fds[0], buf, sizeof(buf) - 1)) > 0) {
-        buf[n] = '\0';
-        st.append(buf);
-        if (st.cancel.load(std::memory_order_relaxed)) {
-            kill(pid, SIGTERM);
-            break;
-        }
-    }
-    close(fds[0]);
-    int status = 0;
-    waitpid(pid, &status, 0);
-    st.active_pid.store(-1, std::memory_order_release);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 void fnv1a_update_bytes(uint64_t& h, const void* data, size_t len) {
@@ -403,14 +271,9 @@ bool is_local_dev_gamelib(const char* game_dir) {
     char found[1280];
     if (!gamelib_find(game_dir, found, sizeof(found))) return false;
 
-    char exe[1024];
-    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
-    if (n <= 0) return false;
-    exe[n] = '\0';
-    std::string exe_dir(exe);
-    auto slash = exe_dir.rfind('/');
-    if (slash == std::string::npos) return false;
-    exe_dir = exe_dir.substr(0, slash);
+    char exe_dir_buf[1024];
+    if (!plat_exe_dir(exe_dir_buf, sizeof(exe_dir_buf))) return false;
+    std::string exe_dir(exe_dir_buf);
 
     std::string local_lib = exe_dir + "/" + ECHO_GAMELIB_NAME;
     return local_lib == found;
@@ -586,6 +449,23 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
             remove_gamelib_stamp();
         }
 
+#ifdef _WIN32
+        // No bash on Windows: the same steps as below, one program at a time (launcher_win.cpp).
+        {
+            char exe_dir[1024];
+            if (!plat_exe_dir(exe_dir, sizeof(exe_dir))) throw std::runtime_error("Could not find the folder of echo_recomp.exe");
+            // A checkout keeps objects and the downloaded compiler in build/, a release next to generated/.
+            BuildRequest req{troot, wroot, paths.is_appimage ? wroot : build_dir, game_dir,
+                             std::string(exe_dir) + "/lib/libecho_recomp.dll.a",
+                             do_gen, do_jt, do_cmake, clean_all_obj, clean_entry_obj};
+            bool finished = run_build_steps_windows(req, st, report_step,
+                                                    [&] { st.progress.store(static_cast<float>(++done) / total); });
+            if (!finished) {
+                check_cancel();
+                goto out;
+            }
+        }
+#else
         bool use_staging = do_gen && dir_ok(gen_dir) && file_ok(gen_dir + "/main_table.c");
         std::string gen_target = use_staging ? (wroot + "/generated_tmp") : gen_dir;
 
@@ -701,6 +581,7 @@ bool run_build_sync(BuildState& st, const LauncherPaths& paths, const std::strin
             if (check_cancel()) goto out;
             st.progress.store(static_cast<float>(++done) / total);
         }
+#endif
 
         write_gamelib_stamp(paths);
         st.progress.store(1.0f);
@@ -1465,7 +1346,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
                 if (echo_ui::secondary_button("Cancel", ImVec2(110.0f * scale, act_h))) {
                     state.cancel.store(true);
                     int pid = state.active_pid.load();
-                    if (pid > 0) kill(pid, SIGTERM);
+                    if (pid > 0) stop_process(pid);
                 }
             } else {
                 const float pad_r = ImGui::GetStyle().WindowPadding.x;
@@ -1663,7 +1544,7 @@ extern "C" bool echo_run_launcher(const char* initial_game_dir, const char* reas
     if (state.running.load()) {
         state.cancel.store(true);
         int pid = state.active_pid.load();
-        if (pid > 0) kill(pid, SIGTERM);
+        if (pid > 0) stop_process(pid);
     }
 
     vkDeviceWaitIdle(vk.device);

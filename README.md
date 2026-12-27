@@ -103,6 +103,32 @@ Persistent data (game library, saves, mods, shader caches, and settings) is stor
 | `ECHO_FULLSCREEN=0/1` | Override the saved fullscreen preference on launch. |
 | `ECHO_MODS_DIR` | Override the default `$NIER_DATA/mods` directory for LayeredFS mods. |
 
+## Windows (x86-64)
+
+Windows 10 (version 1903 or newer) and Windows 11, with a Vulkan GPU driver. The game library is `echo_game.dll` here, built on your PC by the same launcher.
+
+### Release zip
+Unzip `EchoRecomp-<version>-windows-x64.zip` anywhere and run `echo_recomp.exe`. The zip has the host runtime, its DLLs, the generator scripts and its own Python (with `unicorn` and `capstone`), and **no game files**. To build `echo_game.dll` the launcher uses a Clang for MinGW if there is one on `PATH`; otherwise it downloads the Zig compiler once (about 100 MB, checked against its sha256) into the data folder.
+
+Persistent data goes to `%LOCALAPPDATA%\echo-recomp` unless `NIER_DATA` or the launcher's install folder says otherwise. Keep the `lib` folder next to `echo_recomp.exe` (Windows loads the exe's DLLs from it, and refuses to start the exe without it), and don't rename the exe: `echo_game.dll` is linked against it by name. `licenses` has the license of every library in the zip. If the game stops by itself, the reason is in `crash.log` in the data folder.
+
+### Building from source (MSYS2 CLANG64)
+Install [MSYS2](https://www.msys2.org), open its **CLANG64** shell and install the packages:
+```bash
+pacman -S --needed git patch mingw-w64-clang-x86_64-{clang,lld,cmake,ninja,pkgconf,sdl2-compat,ffmpeg,vulkan-headers,vulkan-loader,spirv-tools,luajit,opus,zlib,ntldd,python,python-pip}
+```
+Then, from the repository:
+```bash
+./tools/setup.sh
+git clone --depth 1 --branch v1.91.9 https://github.com/ocornut/imgui.git third_party/imgui
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target echo_recomp
+./build/echo_recomp.exe --launcher
+```
+The launcher needs a Python 3.10+ with `unicorn` and `capstone` for the generator scripts: a `.venv` in the repository is used when it's there, then the `py` launcher or `python` on `PATH`.
+
+`./tools/windows/package.sh` builds the release zip in `build/dist/`.
+
 ## Hotkeys & Overlay Menu
 
 | Shortcut | Action |

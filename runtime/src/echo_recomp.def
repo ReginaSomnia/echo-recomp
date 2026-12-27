@@ -1,0 +1,11 @@
+; What echo_game.dll takes from the exe: everything cpu.h declares without a body.
+; A new one there needs a line here too, or the game library stops linking on Windows.
+EXPORTS
+    rt_dispatch
+    rt_hook
+    rt_svc
+    rt_brk
+    rt_udf
+    rt_ticks
+    fnprof_hit
+    g_fnprof DATA

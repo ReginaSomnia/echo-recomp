@@ -22,13 +22,14 @@
 #include "nnsdk/nvn/flags.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/runtime.h"
+#include "../../plat.h"
 #include "../../ui_theme.h"
 
 extern "C" {
 extern char** g_launch_argv;
 SDL_Window* hle_vi_get_window(void);
-void hle_vi_toggle_fullscreen(void);
-void hle_vi_set_window_size(int width, int height);
+void hle_vi_request_toggle_fullscreen(void);
+void hle_vi_request_window_size(int width, int height);
 const char* echo_fs_mods_dir(void);
 int echo_fs_mod_count(void);
 const char* echo_fs_mod_name(int index);
@@ -612,8 +613,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         if (echo_ui::setting_toggle_row("##m_fs", "Fullscreen Borderless",
                                         "Switches between borderless desktop fullscreen and a resizable window (F11 / Alt+Enter).",
                                         &is_fs, false, g_fonts, scale)) {
-            hle_vi_toggle_fullscreen();
-            if (g_open.load(std::memory_order_relaxed)) SDL_ShowCursor(SDL_ENABLE);
+            hle_vi_request_toggle_fullscreen();
         }
 
         // Window Resolution (disabled when fullscreen is active)
@@ -655,7 +655,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 for (int i = 0; i < kNumResolutionPresets; ++i) {
                     bool selected = (i == cur_idx);
                     if (ImGui::Selectable(kResolutionPresets[i].label, selected)) {
-                        hle_vi_set_window_size(kResolutionPresets[i].width, kResolutionPresets[i].height);
+                        hle_vi_request_window_size(kResolutionPresets[i].width, kResolutionPresets[i].height);
                     }
                     if (selected) ImGui::SetItemDefaultFocus();
                 }
@@ -999,7 +999,7 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     if (echo_ui::secondary_button("Restart", ImVec2(108.0f * scale, 34.0f * scale))) {
         if (g_launch_argv && g_launch_argv[0]) {
             fflush(NULL);
-            execv("/proc/self/exe", g_launch_argv);
+            plat_restart(g_launch_argv);
         }
     }
     ImGui::SetCursorPos(ImVec2(w - 118.0f * scale, btn_y));
