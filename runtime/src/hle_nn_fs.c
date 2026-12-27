@@ -67,7 +67,8 @@ static void save_disabled_mods_locked(void) {
     FILE *f = fopen(path, "wb");
     if (!f) return;
     for (int i = 0; i < g_mod_count; i++) {
-        if (!g_mods[i].enabled) {
+        // UE4SS Lua mods (kind 1/2) use enabled.txt as their single source of truth (shared with MogHub).
+        if (g_mods[i].kind == 0 && !g_mods[i].enabled) {
             fprintf(f, "%s\n", g_mods[i].name);
         }
     }
@@ -147,7 +148,14 @@ static void scan_mods_locked(void) {
         } else {
             m->kind = 0;
         }
-        m->enabled = !is_name_in_disabled_file(m->name);
+        if (m->kind == 1 || m->kind == 2) {
+            char enabled_path[1200];
+            struct stat est;
+            snprintf(enabled_path, sizeof enabled_path, "%s/enabled.txt", mod_path);
+            m->enabled = (stat(enabled_path, &est) == 0);
+        } else {
+            m->enabled = !is_name_in_disabled_file(m->name);
+        }
     }
     closedir(d);
 
@@ -192,7 +200,18 @@ const char *echo_fs_mod_name(int index) {
 bool echo_fs_mod_enabled(int index) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
-    bool en = (index >= 0 && index < g_mod_count) ? g_mods[index].enabled : false;
+    bool en = false;
+    if (index >= 0 && index < g_mod_count) {
+        if (g_mods[index].kind == 1 || g_mods[index].kind == 2) {
+            char enabled_path[1400];
+            struct stat est;
+            snprintf(enabled_path, sizeof enabled_path, "%s/%s/enabled.txt", g_mods_dir, g_mods[index].name);
+            en = (stat(enabled_path, &est) == 0);
+            g_mods[index].enabled = en;
+        } else {
+            en = g_mods[index].enabled;
+        }
+    }
     pthread_mutex_unlock(&g_mods_mu);
     return en;
 }
