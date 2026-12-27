@@ -44,6 +44,27 @@ std::string pick_directory_dialog(const char* title) {
     return "";
 }
 
+std::string pick_file_dialog(const char* title, const char* extension) {
+    const std::string qtitle = shell_single_quote(title);
+    const std::string qfilter = shell_single_quote((std::string("*.") + extension).c_str());
+    std::string zcmd = "zenity --file-selection --title=" + qtitle + " --file-filter=" + qfilter + " 2>/dev/null";
+    std::string kcmd = "kdialog --getopenfilename . " + qfilter + " --title " + qtitle + " 2>/dev/null";
+    const char* cmds[] = {zcmd.c_str(), kcmd.c_str()};
+    for (const char* cmd : cmds) {
+        FILE* fp = popen(cmd, "r");
+        if (!fp) continue;
+        char buf[1024];
+        std::string res;
+        if (fgets(buf, sizeof(buf), fp)) {
+            res = buf;
+            while (!res.empty() && (res.back() == '\n' || res.back() == '\r')) res.pop_back();
+        }
+        int rc = pclose(fp);
+        if (rc == 0 && !res.empty()) return res;
+    }
+    return "";
+}
+
 int run_shell_stream(const std::string& cmd, BuildState& st) {
     st.append("$ " + cmd + "\n");
     int fds[2];

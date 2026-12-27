@@ -22,10 +22,15 @@ bool echo_run_launcher(const char *initial_game_dir, const char *reason,
 bool echo_gamelib_needs_update(const char *game_dir, char *out_reason, size_t out_size);
 
 /* Windowless setup mode (--prepare) for launchers such as RecompLauncher.
- * Validates game_dir, builds libecho_game.so if missing or outdated, prints
+ * game is the extracted game folder, or a .nup file: then the game and the DLC in it
+ * are extracted into $NIER_DATA/game and $NIER_DATA/dlc first.
+ * Validates the game folder, builds libecho_game.so if missing or outdated, prints
  * "progress <0..1> <text>" lines to stdout, and prints "wrong-input game <reason>"
- * on invalid game folders. Returns 0 on success, non-zero on failure. */
-int echo_prepare_headless(const char *game_dir);
+ * on a file or folder that can't be used. Returns 0 on success, non-zero on failure. */
+int echo_prepare_headless(const char *game);
+
+/* If game is a .nup file, writes the folder it gets extracted to ($NIER_DATA/game) and returns true. */
+bool echo_nup_game_dir(const char *game, char *out, size_t out_size);
 
 #ifdef __cplusplus
 }

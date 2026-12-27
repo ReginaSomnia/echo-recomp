@@ -26,6 +26,8 @@ pkg_check_modules(SDL2 REQUIRED sdl2)
 pkg_check_modules(VULKAN REQUIRED vulkan)
 pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)
 pkg_check_modules(LUAJIT luajit)
+# The .nup reader: a .nup stores its files as zstd frames
+pkg_check_modules(ZSTD REQUIRED libzstd)
 
 add_subdirectory(runtime/recompiler)
 
@@ -95,6 +97,8 @@ add_executable(echo_recomp
     runtime/src/hle_registry.c
     runtime/src/gamelib.c
     runtime/src/launcher.cpp
+    runtime/src/launcher_nup.cpp
+    runtime/src/nup_reader.cpp
     runtime/src/hle_libc.c
     runtime/src/hle_nn_os.c
     runtime/src/hle_nn_fs.c
@@ -138,6 +142,7 @@ target_include_directories(echo_recomp PRIVATE
     ${SDL2_INCLUDE_DIRS}
     ${VULKAN_INCLUDE_DIRS}
     ${FFMPEG_INCLUDE_DIRS}
+    ${ZSTD_INCLUDE_DIRS}
 )
 target_compile_definitions(echo_recomp PRIVATE ECHO_VERSION="${ECHO_VERSION}")
 target_link_libraries(echo_recomp PRIVATE
@@ -146,6 +151,7 @@ target_link_libraries(echo_recomp PRIVATE
     ${SDL2_LIBRARIES}
     ${VULKAN_LIBRARIES}
     ${FFMPEG_LIBRARIES}
+    ${ZSTD_LIBRARIES}
 )
 if(WIN32)
     # The POSIX names MinGW lacks, so the sources stay the same for both systems (runtime/src/compat/win).
@@ -219,4 +225,26 @@ if(WIN32)
     target_link_libraries(launcher_build_test PRIVATE psapi ole32 uuid shell32 bcrypt)
     # Its "zig" run takes the compiler's folder off PATH, and the C++ library's DLLs are in there
     target_link_options(launcher_build_test PRIVATE -static)
+endif()
+
+# The NUP reader on packages the test makes itself:
+# cmake --build build --target nup_reader_test && build/nup_reader_test "build/nup test"
+add_executable(nup_reader_test EXCLUDE_FROM_ALL tools/tests/nup_reader_test.cpp runtime/src/nup_reader.cpp)
+target_include_directories(nup_reader_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src ${FFMPEG_INCLUDE_DIRS} ${ZSTD_INCLUDE_DIRS})
+target_link_directories(nup_reader_test PRIVATE ${FFMPEG_LIBRARY_DIRS} ${ZSTD_LIBRARY_DIRS})
+target_link_libraries(nup_reader_test PRIVATE ${FFMPEG_LIBRARIES} ${ZSTD_LIBRARIES})
+
+# What the launcher extracts from a .nup and when, on the same made up packages:
+# cmake --build build --target launcher_nup_test && build/launcher_nup_test "build/nup setup test"
+add_executable(launcher_nup_test EXCLUDE_FROM_ALL
+    tools/tests/launcher_nup_test.cpp runtime/src/launcher_nup.cpp runtime/src/nup_reader.cpp)
+target_include_directories(launcher_nup_test PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/src ${FFMPEG_INCLUDE_DIRS} ${ZSTD_INCLUDE_DIRS})
+target_link_directories(launcher_nup_test PRIVATE ${FFMPEG_LIBRARY_DIRS} ${ZSTD_LIBRARY_DIRS})
+target_link_libraries(launcher_nup_test PRIVATE ${FFMPEG_LIBRARIES} ${ZSTD_LIBRARIES})
+if(WIN32)
+    target_sources(launcher_nup_test PRIVATE "${COMPAT_DIR}/posix_compat.c")
+    target_include_directories(launcher_nup_test BEFORE PRIVATE "${COMPAT_DIR}")
+    target_compile_options(launcher_nup_test PRIVATE -include "${COMPAT_DIR}/posix_compat.h")
 endif()

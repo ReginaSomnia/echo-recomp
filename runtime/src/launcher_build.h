@@ -85,6 +85,28 @@ void stop_process(int pid);
 // The system's folder picker. Empty string if the user closed it or there's none.
 std::string pick_directory_dialog(const char* title = "Choose Folder");
 
+// The same for one file with this extension ("nup").
+std::string pick_file_dialog(const char* title, const char* extension);
+
+// The game as a .nup package instead of an extracted folder: launcher_nup.cpp. A .nup has the base game, its
+// update and maybe DLC inside as plain files.
+
+// A name that ends in .nup and isn't a folder. The file doesn't have to be there: at play time the game is
+// extracted already, and the .nup may be on a drive that isn't plugged in.
+bool is_nup_path(const std::string& path);
+
+// Where the game from the .nup is extracted to: <data folder>/game
+std::string extracted_game_dir();
+
+// Extracts the .nup into <data folder>/game and its DLC into <data folder>/dlc/<number>, only what changed since
+// the last time, and removes the DLC it extracted before that isn't in this .nup. progress gets 0..1 of the game's
+// extraction and a line for it. False if st.cancel was set, throws nup::Error if the file can't be used.
+bool extract_nup(BuildState& st, const std::string& nup_path, const std::function<void(float, const char*)>& progress);
+
+// The file of the launcher's .nup row between runs: <data folder>/nup_input.txt, which only has the path.
+std::string load_nup_input();
+void save_nup_input(const std::string& nup_path);
+
 #ifdef _WIN32
 struct BuildRequest {
     std::string tools_root;  // has tools/gen.py and runtime/src/*.h

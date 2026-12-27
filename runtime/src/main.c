@@ -131,8 +131,17 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* The game as a .nup file: --prepare extracts it into the data folder, and that's where it's played from. */
+    const char *game_arg = game_dir;
+    static char nup_game_dir[1100];
+    if (echo_nup_game_dir(game_dir, nup_game_dir, sizeof nup_game_dir)) {
+        game_dir = nup_game_dir;
+        g_game_dir = game_dir;
+        snprintf(exefs, sizeof exefs, "%s/exefs", game_dir);
+    }
+
     if (prepare_mode) {
-        return echo_prepare_headless(game_dir);
+        return echo_prepare_headless(game_arg);
     }
 
     LOG("[echo-recomp] starting with game_dir=%s\n", game_dir);

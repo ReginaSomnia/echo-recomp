@@ -29,7 +29,7 @@ jobs:
             libsdl2-dev libvulkan-dev spirv-tools \
             libavcodec-dev libavutil-dev libswscale-dev \
             libluajit-5.1-dev \
-            libopus-dev zlib1g-dev appstream \
+            libopus-dev zlib1g-dev libzstd-dev appstream \
             python3 python3-venv python3-pip
 
       - name: Cache third-party deps
@@ -64,11 +64,13 @@ jobs:
 
       - name: Run self-checks
         run: |
-          cmake --build build --target plat_test hle_test hle_libc_test hle_fs_test
+          cmake --build build --target plat_test hle_test hle_libc_test hle_fs_test nup_reader_test launcher_nup_test
           build/plat_test
           build/hle_test
           build/hle_libc_test
           build/hle_fs_test "build/fs test"
+          build/nup_reader_test "build/nup test"
+          build/launcher_nup_test "build/nup setup test"
 
       - name: Package AppImage
         env:
@@ -121,6 +123,7 @@ jobs:
             mingw-w64-clang-x86_64-sdl2-compat mingw-w64-clang-x86_64-ffmpeg
             mingw-w64-clang-x86_64-vulkan-headers mingw-w64-clang-x86_64-vulkan-loader
             mingw-w64-clang-x86_64-spirv-tools mingw-w64-clang-x86_64-opus mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-zstd
             mingw-w64-clang-x86_64-luajit
             mingw-w64-clang-x86_64-ntldd
             mingw-w64-clang-x86_64-python mingw-w64-clang-x86_64-python-pip
@@ -143,7 +146,7 @@ jobs:
       - name: Build host runtime (echo_recomp.exe)
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target echo_recomp plat_test hle_test hle_libc_test hle_fs_test launcher_build_test
+          cmake --build build --target echo_recomp plat_test hle_test hle_libc_test hle_fs_test nup_reader_test launcher_nup_test launcher_build_test
           ls -lh build/echo_recomp.exe
 
       - name: Run self-checks
@@ -152,6 +155,8 @@ jobs:
           build/hle_test
           build/hle_libc_test
           build/hle_fs_test "build/fs test"
+          build/nup_reader_test "build/nup test"
+          build/launcher_nup_test "build/nup setup test"
           root="$(cygpath -m "$PWD")"
           build/launcher_build_test "$root" "$root/build/lib/libecho_recomp.dll.a" "$root/build/launcher test"
 

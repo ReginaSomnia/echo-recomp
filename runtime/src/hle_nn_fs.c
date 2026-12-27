@@ -480,11 +480,83 @@ static bool resolve_rom_path(const char *rel, char *out, size_t n, const char **
     return stat(out, &st) == 0;
 }
 
+#define MAX_DLC 64
+
+typedef struct {
+    int index;
+    char root[1024];
+} DlcEntry;
+
+typedef struct {
+    char name[32];
+    char root[1024];
+} DlcMount;
+
+static pthread_mutex_t g_dlc_mu = PTHREAD_MUTEX_INITIALIZER;
+static DlcMount g_dlc_mounts[16];
+
+// A DLC is a folder named with its number in dlc/, next to exefs and romfs or in the data folder (where the ones taken
+// out of a .nup go). The game's own folder wins when both have the same number. Sorted by number.
+static int scan_dlc(DlcEntry *out, int max) {
+    const char *data = getenv("NIER_DATA");
+    const char *parents[2] = {g_game_dir, data && data[0] ? data : "."};
+    int count = 0;
+    for (int p = 0; p < 2; p++) {
+        char dlc_dir[1024];
+        snprintf(dlc_dir, sizeof dlc_dir, "%s/dlc", parents[p]);
+        DIR *d = opendir(dlc_dir);
+        if (!d) continue;
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            const char *name = e->d_name;
+            size_t digits = strspn(name, "0123456789");
+            if (digits == 0 || digits > 4 || name[digits] || name[0] == '0') continue;
+            int index = atoi(name);
+            if (index > 2047) continue;
+            DlcEntry found = {.index = index};
+            snprintf(found.root, sizeof found.root, "%s/%s", dlc_dir, name);
+            struct stat st;
+            if (stat(found.root, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+            int at = 0;
+            while (at < count && out[at].index < index) at++;
+            if ((at < count && out[at].index == index) || count >= max) continue;
+            memmove(&out[at + 1], &out[at], (size_t)(count - at) * sizeof out[0]);
+            out[at] = found;
+            count++;
+        }
+        closedir(d);
+    }
+    return count;
+}
+
+// "aoc0:/x" to the folder MountAddOnContent tied to aoc0. False if the name isn't a mounted DLC.
+static bool resolve_dlc_path(const char *guest_path, char *out, size_t n) {
+    const char *colon = strchr(guest_path, ':');
+    if (!colon) return false;
+    size_t len = (size_t)(colon - guest_path);
+    const char *rel = colon + 1;
+    while (*rel == '/') rel++;
+    bool found = false;
+    pthread_mutex_lock(&g_dlc_mu);
+    for (size_t i = 0; i < sizeof g_dlc_mounts / sizeof g_dlc_mounts[0] && !found; i++) {
+        const DlcMount *m = &g_dlc_mounts[i];
+        if (!m->name[0] || strlen(m->name) != len || strncmp(m->name, guest_path, len) != 0) continue;
+        found = true;
+        if (out) {
+            // With ".." in it the path becomes one that never exists, so nothing outside the DLC's folder is read
+            if (strstr(rel, "..")) out[0] = '\0';
+            else join_rel(out, n, m->root, rel);
+        }
+    }
+    pthread_mutex_unlock(&g_dlc_mu);
+    return found;
+}
+
 static void map_fs_path(const char *guest_path, char *out, size_t n) {
     const char *rel = NULL;
     if (is_rom_path(guest_path, &rel)) {
         resolve_rom_path(rel, out, n, NULL);
-    } else {
+    } else if (!resolve_dlc_path(guest_path, out, n)) {
         char saves_dir[1024];
         get_saves_dir(saves_dir, sizeof saves_dir);
         snprintf(out, n, "%s/%s", saves_dir, rel);
@@ -502,7 +574,65 @@ HLE_FUNC("_ZN2nn2fs8MountRomEPKcPvm", hle_fs_mount_rom) {
 }
 
 HLE_FUNC("_ZN2nn2fs13UnmountMountEPKc", hle_fs_unmount_mount) { (void)c; }
-HLE_FUNC("_ZN2nn2fs7UnmountEPKc", hle_fs_unmount) { (void)c; }
+HLE_FUNC("_ZN2nn2fs7UnmountEPKc", hle_fs_unmount) {
+    const char *name = (const char *)(uintptr_t)c->x[0];
+    if (!name) return;
+    pthread_mutex_lock(&g_dlc_mu);
+    for (size_t i = 0; i < sizeof g_dlc_mounts / sizeof g_dlc_mounts[0]; i++) {
+        if (strcmp(g_dlc_mounts[i].name, name) == 0) g_dlc_mounts[i].name[0] = '\0';
+    }
+    pthread_mutex_unlock(&g_dlc_mu);
+}
+
+HLE_FUNC("_ZN2nn3aoc17CountAddOnContentEv", hle_aoc_count) {
+    DlcEntry found[MAX_DLC];
+    c->x[0] = (uint64_t)scan_dlc(found, MAX_DLC);
+}
+
+HLE_FUNC("_ZN2nn3aoc16ListAddOnContentEPiii", hle_aoc_list) {
+    int32_t *out = (int32_t *)(uintptr_t)c->x[0];
+    int offset = (int)c->x[1], wanted = (int)c->x[2], filled = 0;
+    DlcEntry found[MAX_DLC];
+    int count = scan_dlc(found, MAX_DLC);
+    for (int i = offset < 0 ? 0 : offset; out && i < count && filled < wanted; i++) out[filled++] = found[i].index;
+    LOG("[fs] ListAddOnContent -> %d of %d DLC\n", filled, count);
+    c->x[0] = (uint64_t)filled;
+}
+
+HLE_FUNC("_ZN2nn2fs31QueryMountAddOnContentCacheSizeEPmi", hle_fs_query_aoc_cache) {
+    ST64(c->x[0], 0x4000);
+    c->x[0] = RES_OK;
+}
+
+HLE_FUNC("_ZN2nn2fs17MountAddOnContentEPKciPvm", hle_fs_mount_aoc) {
+    const char *name = (const char *)(uintptr_t)c->x[0];
+    int index = (int)c->x[1];
+    DlcEntry found[MAX_DLC];
+    int count = scan_dlc(found, MAX_DLC);
+    const DlcEntry *dlc = NULL;
+    for (int i = 0; i < count; i++) {
+        if (found[i].index == index) dlc = &found[i];
+    }
+    DlcMount *slot = NULL;
+    pthread_mutex_lock(&g_dlc_mu);
+    for (size_t i = 0; dlc && name && i < sizeof g_dlc_mounts / sizeof g_dlc_mounts[0]; i++) {
+        DlcMount *m = &g_dlc_mounts[i];
+        if (strcmp(m->name, name) == 0) {
+            slot = m;
+            break;
+        }
+        if (!m->name[0] && !slot) slot = m;
+    }
+    if (slot && strlen(name) < sizeof slot->name) {
+        snprintf(slot->name, sizeof slot->name, "%s", name);
+        snprintf(slot->root, sizeof slot->root, "%s", dlc->root);
+    } else {
+        slot = NULL;
+    }
+    pthread_mutex_unlock(&g_dlc_mu);
+    LOG("[fs] MountAddOnContent(%s, DLC %d) -> %s\n", name ? name : "(null)", index, slot ? dlc->root : "NOT FOUND");
+    c->x[0] = slot ? RES_OK : MAKE_RESULT(2, 1002);  // TargetNotFound
+}
 HLE_FUNC("_ZN2nn2fs6CommitEPKc", hle_fs_commit) { c->x[0] = RES_OK; }
 HLE_FUNC("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", hle_fs_ensure_save) {
     char saves_dir[1024];
@@ -711,6 +841,11 @@ HLE_FUNC("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", hle_fs_open_file) {
         resolve_rom_path(rel, host, sizeof host, &mod_name);
     } else {
         map_fs_path(path, host, sizeof host);
+    }
+    if ((mode & 2) && resolve_dlc_path(path, NULL, 0)) {
+        LOG("[fs] OpenFile(%s, mode=%d) -> a DLC is read only\n", path, mode);
+        c->x[0] = MAKE_RESULT(2, 1);
+        return;
     }
     const char *fmode = (mode & 2) ? ((mode & 1) ? "r+b" : "wb") : "rb";
     FILE *f = fopen(host, fmode);
@@ -983,7 +1118,7 @@ HLE_FUNC("_ZN2nn2fs10CreateFileEPKcl", hle_fs_create_file) {
     int64_t size = (int64_t)c->x[1];
     char host[1024];
     map_fs_path(path, host, sizeof host);
-    FILE *f = fopen(host, "wb");
+    FILE *f = resolve_dlc_path(path, NULL, 0) ? NULL : fopen(host, "wb");
     if (!f) {
         c->x[0] = MAKE_RESULT(2, 1);
         return;
