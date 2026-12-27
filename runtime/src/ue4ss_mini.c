@@ -2816,3 +2816,11 @@ void ue4ss_mini_tick(uint64_t t_ns) {
         ue4ss_done = 1;
     }
 }
+
+int ue4ss_get_object_name(uint64_t obj, char *out, size_t cap) {
+    return ue5_obj_name(obj, out, cap);
+}
+
+void ue4ss_get_object_full_name(uint64_t obj, char *out, size_t cap) {
+    ue5_obj_full_name(obj, out, cap);
+}

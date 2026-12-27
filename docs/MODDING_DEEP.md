@@ -37,6 +37,8 @@ ECHO_PLUGIN_EXPORT void echo_plugin_shutdown(void);
 - `mem_read(addr, dst, size)` — crash-safe read using `plat_mem_read`.
 - `mem_write(addr, src, size)` — page-checked write into writable guest memory.
 - `hook_dispatch(guest_pc, fn)` / `unhook_dispatch(guest_pc, fn)` — lock-free hook registration for indirect `rt_dispatch()` calls (vtables, function pointers, `ProcessEvent`, `FUNC_Native`, and HLE stubs). Zero overhead when no hooks are registered.
+- `add_toggle(label, desc, &val, on_change)` / `add_slider_int(label, desc, &val, min, max, on_change)` — register native controls rendered directly inside `F1` → **Mods** → **NATIVE PLUGINS** (no ImGui dependency required in plugins).
+- `get_uobject_name(uobj, out, cap)` / `get_uobject_full_name(uobj, out, cap)` — resolve UE5 `UObject` / `UFunction` names safely (useful inside `ProcessEvent` hooks).
 
 ### Compiling (Linux)
 ```bash

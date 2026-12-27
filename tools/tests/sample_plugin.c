@@ -10,6 +10,16 @@
  */
 
 static const EchoHostAPI *g_host = NULL;
+static int g_enabled = 1;
+static int g_strength = 50;
+
+static void on_enabled_changed(int v) {
+    if (g_host) g_host->log("Sample Plugin toggle changed: %d\n", v);
+}
+
+static void on_strength_changed(int v) {
+    if (g_host) g_host->log("Sample Plugin slider changed: %d\n", v);
+}
 
 static int sample_hook(struct Cpu *cpu, uint64_t guest_pc, void (*orig_fn)(struct Cpu *cpu)) {
     (void)guest_pc;
@@ -29,6 +39,11 @@ ECHO_PLUGIN_EXPORT int echo_plugin_init(const EchoHostAPI *host, EchoPluginInfo 
 
     g_host->log("Sample Plugin initialized (host=%s, data_dir=%s)\n",
                 g_host->echo_version, g_host->data_dir);
+
+    g_host->add_toggle("Enable Sample Feature", "Demonstrates a plugin-registered F1 toggle.",
+                       &g_enabled, on_enabled_changed);
+    g_host->add_slider_int("Sample Strength", "Demonstrates a plugin-registered F1 integer slider.",
+                           &g_strength, 0, 100, on_strength_changed);
 
     /* Example: register a hook on an indirect rt_dispatch target if desired:
      * g_host->hook_dispatch(0x7101472d10ull, sample_hook); */

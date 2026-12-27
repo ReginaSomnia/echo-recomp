@@ -1,6 +1,7 @@
 #include "plugin_loader.h"
 #include "echo_plugin.h"
 #include "plat.h"
+#include "ue4ss_mini.h"
 
 #include <dirent.h>
 #include <pthread.h>
@@ -22,6 +23,7 @@
 
 #define MAX_PLUGINS 32
 #define MAX_PLUGIN_HOOKS 128
+#define MAX_PLUGIN_OPTIONS 128
 
 #if defined(_WIN32)
 #define PLUGIN_EXT ".dll"
@@ -54,6 +56,59 @@ static int g_plugin_initialized = 0;
 
 static PluginHook g_hooks[MAX_PLUGIN_HOOKS];
 volatile int g_plugin_hook_count = 0;
+
+static EchoPluginOption g_options[MAX_PLUGIN_OPTIONS];
+static int g_option_count = 0;
+static int g_loading_plugin_index = -1;
+
+static int host_add_toggle(const char *label, const char *desc, int *value, EchoOptionChangedFn on_change) {
+    if (!label || !label[0] || !value) return 0;
+    pthread_mutex_lock(&g_plugin_mu);
+    if (g_option_count >= MAX_PLUGIN_OPTIONS) {
+        pthread_mutex_unlock(&g_plugin_mu);
+        return 0;
+    }
+    EchoPluginOption *opt = &g_options[g_option_count++];
+    opt->plugin_index = g_loading_plugin_index;
+    opt->kind = ECHO_OPT_TOGGLE;
+    opt->label = label;
+    opt->desc = desc ? desc : "";
+    opt->value = value;
+    opt->min_val = 0;
+    opt->max_val = 1;
+    opt->on_change = on_change;
+    pthread_mutex_unlock(&g_plugin_mu);
+    return 1;
+}
+
+static int host_add_slider_int(const char *label, const char *desc, int *value,
+                               int min_val, int max_val, EchoOptionChangedFn on_change) {
+    if (!label || !label[0] || !value || min_val >= max_val) return 0;
+    pthread_mutex_lock(&g_plugin_mu);
+    if (g_option_count >= MAX_PLUGIN_OPTIONS) {
+        pthread_mutex_unlock(&g_plugin_mu);
+        return 0;
+    }
+    EchoPluginOption *opt = &g_options[g_option_count++];
+    opt->plugin_index = g_loading_plugin_index;
+    opt->kind = ECHO_OPT_SLIDER_INT;
+    opt->label = label;
+    opt->desc = desc ? desc : "";
+    opt->value = value;
+    opt->min_val = min_val;
+    opt->max_val = max_val;
+    opt->on_change = on_change;
+    pthread_mutex_unlock(&g_plugin_mu);
+    return 1;
+}
+
+static int host_get_uobject_name(uint64_t uobj, char *out, size_t out_cap) {
+    return ue4ss_get_object_name(uobj, out, out_cap);
+}
+
+static void host_get_uobject_full_name(uint64_t uobj, char *out, size_t out_cap) {
+    ue4ss_get_object_full_name(uobj, out, out_cap);
+}
 
 static void host_log(const char *fmt, ...) {
     va_list ap;
@@ -194,8 +249,12 @@ static void try_load_plugin(const char *mod_name, const char *path) {
     EchoPluginInfo info;
     memset(&info, 0, sizeof info);
     info.abi = ECHO_PLUGIN_ABI;
+    int opt_start = g_option_count;
+    g_loading_plugin_index = g_plugin_count;
     int rc = init_fn(&g_host_api, &info);
+    g_loading_plugin_index = -1;
     if (rc != 0 || info.abi != ECHO_PLUGIN_ABI) {
+        g_option_count = opt_start;
         LOG("[plugin] rejected %s (rc=%d, abi=%u, expected=%u)\n",
             path, rc, info.abi, (unsigned)ECHO_PLUGIN_ABI);
         plugin_close(h);
@@ -243,6 +302,10 @@ void plugin_loader_init(void) {
     g_host_api.mem_write = host_mem_write;
     g_host_api.hook_dispatch = host_hook_dispatch;
     g_host_api.unhook_dispatch = host_unhook_dispatch;
+    g_host_api.add_toggle = host_add_toggle;
+    g_host_api.add_slider_int = host_add_slider_int;
+    g_host_api.get_uobject_name = host_get_uobject_name;
+    g_host_api.get_uobject_full_name = host_get_uobject_full_name;
 
     DIR *d = opendir(mods_dir);
     if (!d) return;
@@ -315,4 +378,9 @@ const char *plugin_loader_version(int index) {
 }
 const char *plugin_loader_mod_name(int index) {
     return (index >= 0 && index < g_plugin_count) ? g_plugins[index].mod_name : "";
+}
+
+int plugin_loader_option_count(void) { return g_option_count; }
+const EchoPluginOption *plugin_loader_option_get(int index) {
+    return (index >= 0 && index < g_option_count) ? &g_options[index] : NULL;
 }

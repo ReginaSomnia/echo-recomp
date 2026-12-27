@@ -30,6 +30,10 @@ void ue4ss_on_key_down(int sdl_scancode, uint16_t sdl_mod);
 /* Dump last UE4SS Lua->UE5 calls on crash (safe if no calls happened). */
 void ue4ss_dump_ring(void);
 
+/* Resolve a UE5 UObject's short FName or full outer-chain name (safe on invalid pointers). */
+int ue4ss_get_object_name(uint64_t obj, char *out, size_t cap);
+void ue4ss_get_object_full_name(uint64_t obj, char *out, size_t cap);
+
 #ifdef __cplusplus
 }
 #endif

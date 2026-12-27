@@ -31,6 +31,26 @@ const char *plugin_loader_name(int index);
 const char *plugin_loader_version(int index);
 const char *plugin_loader_mod_name(int index);
 
+/* Plugin-registered F1 UI options (toggles and int sliders). */
+typedef enum {
+    ECHO_OPT_TOGGLE = 0,
+    ECHO_OPT_SLIDER_INT = 1,
+} EchoPluginOptionKind;
+
+typedef struct {
+    int plugin_index;
+    EchoPluginOptionKind kind;
+    const char *label;
+    const char *desc;
+    int *value;
+    int min_val;
+    int max_val;
+    void (*on_change)(int new_value);
+} EchoPluginOption;
+
+int plugin_loader_option_count(void);
+const EchoPluginOption *plugin_loader_option_get(int index);
+
 #ifdef __cplusplus
 }
 #endif

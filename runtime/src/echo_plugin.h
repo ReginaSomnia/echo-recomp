@@ -42,6 +42,9 @@ struct Cpu;
 typedef int (*EchoDispatchHookFn)(struct Cpu *cpu, uint64_t guest_pc,
                                   void (*orig_fn)(struct Cpu *cpu));
 
+/* Called on the UI thread when a plugin-registered F1 toggle or slider changes. */
+typedef void (*EchoOptionChangedFn)(int new_value);
+
 typedef struct EchoPluginInfo {
     uint32_t abi;              /* Set to ECHO_PLUGIN_ABI */
     const char *name;          /* Display name (static string) */
@@ -72,6 +75,21 @@ typedef struct EchoHostAPI {
 
     /* Unregister a previously registered hook. Returns 1 if removed. */
     int (*unhook_dispatch)(uint64_t guest_pc, EchoDispatchHookFn fn);
+
+    /* Register a toggle switch in F1 -> Mods -> NATIVE PLUGINS (ABI-safe, no ImGui dependency).
+     * `value` must remain valid for the lifetime of the process (0 = off, non-zero = on). */
+    int (*add_toggle)(const char *label, const char *desc, int *value, EchoOptionChangedFn on_change);
+
+    /* Register an integer slider in F1 -> Mods -> NATIVE PLUGINS.
+     * `value` must remain valid for the lifetime of the process. */
+    int (*add_slider_int)(const char *label, const char *desc, int *value,
+                          int min_val, int max_val, EchoOptionChangedFn on_change);
+
+    /* Resolve a UE5 UObject's short FName (e.g. inside a ProcessEvent hook). Returns 1 on success. */
+    int (*get_uobject_name)(uint64_t uobj, char *out, size_t out_cap);
+
+    /* Resolve a UE5 UObject's full name (Class Package.Outer.Object). */
+    void (*get_uobject_full_name)(uint64_t uobj, char *out, size_t out_cap);
 } EchoHostAPI;
 
 typedef int (*EchoPluginInitFn)(const EchoHostAPI *host, EchoPluginInfo *out_info);

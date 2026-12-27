@@ -35,6 +35,7 @@
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/runtime.h"
 #include "../../plat.h"
+#include "../../plugin_loader.h"
 #include "../../ui_theme.h"
 
 extern "C" {
@@ -49,10 +50,6 @@ bool echo_fs_mod_enabled(int index);
 int echo_fs_mod_kind(int index);
 void echo_fs_mod_set_enabled(int index, bool enabled);
 void echo_fs_reload_mods(void);
-int plugin_loader_count(void);
-const char* plugin_loader_name(int index);
-const char* plugin_loader_version(int index);
-const char* plugin_loader_mod_name(int index);
 }
 
 namespace {
@@ -1248,6 +1245,30 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
                 ImGui::SetWindowFontScale(0.84f);
                 ImGui::TextColored(echo_ui::kTextMuted, "(%s)", plugin_loader_mod_name(i));
                 ImGui::SetWindowFontScale(1.0f);
+
+                const int opt_count = plugin_loader_option_count();
+                for (int oi = 0; oi < opt_count; ++oi) {
+                    const EchoPluginOption* opt = plugin_loader_option_get(oi);
+                    if (!opt || opt->plugin_index != i || !opt->value) continue;
+                    char oid[48];
+                    snprintf(oid, sizeof(oid), "##popt_%d_%d", i, oi);
+                    if (opt->kind == ECHO_OPT_TOGGLE) {
+                        bool b = (*opt->value != 0);
+                        if (echo_ui::setting_toggle_row(oid, opt->label, opt->desc, &b, false, g_fonts, scale)) {
+                            *opt->value = b ? 1 : 0;
+                            if (opt->on_change) opt->on_change(*opt->value);
+                        }
+                    } else if (opt->kind == ECHO_OPT_SLIDER_INT) {
+                        int v = std::clamp(*opt->value, opt->min_val, opt->max_val);
+                        bool ch = false;
+                        draw_slider_int_row(oid, opt->label, opt->desc, &v, opt->min_val, opt->max_val,
+                                            "%d", false, scale, &ch);
+                        if (ch) {
+                            *opt->value = v;
+                            if (opt->on_change) opt->on_change(v);
+                        }
+                    }
+                }
             }
             ImGui::Spacing();
             draw_desc("Native plugins run compiled C/C++ code with full system access. Disable globally with ECHO_PLUGINS=0.");
