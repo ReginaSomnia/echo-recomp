@@ -1,6 +1,7 @@
 #include "hle.h"
 #include "rt.h"
 #include "ue4ss_mini.h"
+#include "plugin_loader.h"
 #include <SDL.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -88,6 +89,7 @@ static void request_clean_exit(const char *reason) {
         return;
     }
     LOG("[echo-recomp] closing cleanly (%s)\n", reason);
+    plugin_loader_shutdown();
     if (g_pad) {
         SDL_GameControllerClose(g_pad);
         g_pad = NULL;
@@ -101,6 +103,7 @@ static void hid_poll_locked(void) {
     if (t - g_last_poll_ns < 4000000ull) return;
     g_last_poll_ns = t;
     ue4ss_mini_tick(t);
+    plugin_loader_tick(t);
 
     if (!SDL_WasInit(SDL_INIT_GAMECONTROLLER)) {
         SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);

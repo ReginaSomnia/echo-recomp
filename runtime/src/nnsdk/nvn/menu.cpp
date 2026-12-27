@@ -49,6 +49,10 @@ bool echo_fs_mod_enabled(int index);
 int echo_fs_mod_kind(int index);
 void echo_fs_mod_set_enabled(int index, bool enabled);
 void echo_fs_reload_mods(void);
+int plugin_loader_count(void);
+const char* plugin_loader_name(int index);
+const char* plugin_loader_version(int index);
+const char* plugin_loader_mod_name(int index);
 }
 
 namespace {
@@ -1227,6 +1231,28 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         if (count > 0) {
             ImGui::Spacing();
             draw_desc("Mods load in alphabetical order (later mods override earlier ones on file conflicts). Restart the game to apply changes.");
+        }
+
+        const int pcount = plugin_loader_count();
+        if (pcount > 0) {
+            ImGui::Dummy(ImVec2(0, 12.0f * scale));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+            ImGui::BeginChild("##card_mods_native", ImVec2(0, 0),
+                              ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+            char np_title[64];
+            snprintf(np_title, sizeof(np_title), "NATIVE PLUGINS (%d)", pcount);
+            draw_section_label(np_title, scale, true);
+            for (int i = 0; i < pcount; ++i) {
+                ImGui::TextColored(echo_ui::kText, "%s  v%s", plugin_loader_name(i), plugin_loader_version(i));
+                ImGui::SameLine(0.0f, 10.0f * scale);
+                ImGui::SetWindowFontScale(0.84f);
+                ImGui::TextColored(echo_ui::kTextMuted, "(%s)", plugin_loader_mod_name(i));
+                ImGui::SetWindowFontScale(1.0f);
+            }
+            ImGui::Spacing();
+            draw_desc("Native plugins run compiled C/C++ code with full system access. Disable globally with ECHO_PLUGINS=0.");
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
         }
     }
 

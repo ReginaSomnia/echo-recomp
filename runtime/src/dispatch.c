@@ -2976,6 +2976,13 @@ void rt_dispatch(Cpu *c) {
             if (ue4ss_on_native_hook(c, pc, fn)) return;
         }
     }
+    {
+        extern volatile int g_plugin_hook_count;
+        if (__builtin_expect(g_plugin_hook_count > 0, 0)) {
+            extern int plugin_on_dispatch(Cpu *c, uint64_t pc, GuestFn orig_fn);
+            if (plugin_on_dispatch(c, pc, fn)) return;
+        }
+    }
     fn(c);
 }
 
