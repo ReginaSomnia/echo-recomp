@@ -80,6 +80,7 @@ extern bool echo_menu_is_open(void);
 extern void echo_menu_toggle(void);
 extern void echo_menu_close(void);
 extern void echo_menu_push_event(const void *sdl_event);
+extern int echo_menu_pad_layout(void);
 
 static void request_clean_exit(const char *reason) {
     static int g_exiting = 0;
@@ -176,7 +177,10 @@ static void hid_poll_locked(void) {
 
     if (g_pad && SDL_GameControllerGetAttached(g_pad)) {
         SDL_GameControllerType ctype = SDL_GameControllerGetType(g_pad);
-        int is_nintendo = (ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ||
+        int layout = echo_menu_pad_layout();
+        int is_nintendo = (layout == 1) ? 1
+                        : (layout == 2) ? 0
+                        : (ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT ||
                            ctype == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR);

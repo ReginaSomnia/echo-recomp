@@ -33,5 +33,9 @@ void generated_frame();
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format);
 // window.cpp: los usos con los que se creó el swapchain (la captura del reporte necesita TRANSFER_SRC).
 void swapchain_usage(uint32_t usage);
+// Live frame metrics (uncapped FPS, last frametime ms, and recent frametime ring) for the ImGui desktop overlay.
+int fps();
+float frametime_ms();
+int copy_frametimes(float* out, int max_count);
 
 }  // namespace nvn::hud

@@ -3,9 +3,19 @@
 #include <SDL2/SDL.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#include <psapi.h>
+#else
+#include <dirent.h>
+#include <dlfcn.h>
+#include <sys/wait.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +31,7 @@
 #include "imgui_impl_vulkan.h"
 #include "nnsdk/nvn/commands.h"
 #include "nnsdk/nvn/flags.h"
+#include "nnsdk/nvn/hud.h"
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/runtime.h"
 #include "../../plat.h"
@@ -64,6 +75,53 @@ std::atomic<bool> g_cursor_memory{false};  // bypass FindListFirstIndex gate to 
 std::atomic<int> g_exp_rate{100};  // 0..300% (step 25%), 100 = default EXP rate
 std::atomic<int> g_gil_rate{100};  // 0..300% (step 25%), 100 = default Gil rate
 std::atomic<int> g_vision_xp_rate{100};  // 0..300% (step 25%), 100 = default Vision MR Point rate
+std::atomic<int> g_fps_cap{0};           // 0 = Auto (30/60), >0 = target FPS cap, -1 = Unlimited
+std::atomic<int> g_pad_layout{0};        // 0 = Auto, 1 = Nintendo (A/B, X/Y), 2 = Xbox / PC (B/A, Y/X)
+
+struct FpsCapPreset {
+    const char* label;
+    int fps;
+};
+constexpr FpsCapPreset kFpsCapPresets[] = {
+    {"Auto (Switch / 60 FPS)", 0},
+    {"30 FPS", 30},
+    {"60 FPS", 60},
+    {"90 FPS", 90},
+    {"120 FPS", 120},
+    {"Unlimited", -1},
+};
+constexpr int kNumFpsCapPresets = static_cast<int>(sizeof(kFpsCapPresets) / sizeof(kFpsCapPresets[0]));
+
+struct PadLayoutPreset {
+    const char* label;
+    int mode;
+};
+constexpr PadLayoutPreset kPadLayoutPresets[] = {
+    {"Auto (detect controller)", 0},
+    {"Nintendo (A/B, X/Y)", 1},
+    {"Xbox / PC (B/A, Y/X)", 2},
+};
+constexpr int kNumPadLayoutPresets = static_cast<int>(sizeof(kPadLayoutPresets) / sizeof(kPadLayoutPresets[0]));
+
+void open_host_folder(const char* path) {
+    if (!path || !path[0]) return;
+#ifdef _WIN32
+    ShellExecuteA(nullptr, "open", path, nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    pid_t pid = fork();
+    if (pid == 0) {
+        pid_t grand = fork();
+        if (grand == 0) {
+            execlp("xdg-open", "xdg-open", path, (char*)nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (pid > 0) {
+        waitpid(pid, nullptr, 0);
+    }
+#endif
+}
 
 struct RenderScalePreset {
     const char* label;
@@ -184,6 +242,14 @@ void load_settings_once() {
             } else if (key == "vision_xp_rate") {
                 int r = atoi(val);
                 g_vision_xp_rate.store(std::clamp((r / 25) * 25, 0, 300), std::memory_order_relaxed);
+            } else if (key == "fps_cap") {
+                int cap = atoi(val);
+                if (cap == -1 || cap == 0 || cap == 30 || cap == 60 || cap == 90 || cap == 120) {
+                    g_fps_cap.store(cap, std::memory_order_relaxed);
+                }
+            } else if (key == "pad_layout") {
+                int pl = atoi(val);
+                if (pl >= 0 && pl <= 2) g_pad_layout.store(pl, std::memory_order_relaxed);
             }
         }
         fclose(f);
@@ -210,6 +276,8 @@ void save_settings() {
     fprintf(f, "exp_rate=%d\n", g_exp_rate.load(std::memory_order_relaxed));
     fprintf(f, "gil_rate=%d\n", g_gil_rate.load(std::memory_order_relaxed));
     fprintf(f, "vision_xp_rate=%d\n", g_vision_xp_rate.load(std::memory_order_relaxed));
+    fprintf(f, "fps_cap=%d\n", g_fps_cap.load(std::memory_order_relaxed));
+    fprintf(f, "pad_layout=%d\n", g_pad_layout.load(std::memory_order_relaxed));
     fclose(f);
 }
 
@@ -743,17 +811,50 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         draw_section_label("PERFORMANCE & IMAGE QUALITY", scale);
 
         bool show_fps = !flag_exists("sin_fps");
-        if (echo_ui::setting_toggle_row("##m_fps", "Show FPS Counter",
-                                        "Displays the live frame rate overlay on screen.",
+        if (echo_ui::setting_toggle_row("##m_fps", "Performance Overlay",
+                                        "Displays the top-right performance overlay (FPS, frametime, CPU, RAM, GPU, and VRAM).",
                                         &show_fps, false, g_fonts, scale)) {
             set_flag_file("sin_fps", !show_fps);
         }
 
-        bool unlock_60fps = flag_exists("60fps");
-        if (echo_ui::setting_toggle_row("##m_60fps", "Unlock 60 FPS",
-                                        "Forces NVN present interval 1 to run at 60 FPS instead of the Switch 30 FPS cap.",
-                                        &unlock_60fps, false, g_fonts, scale)) {
-            set_flag_file("60fps", unlock_60fps);
+        // FPS Limit combo (replaces the old redundant Unlock 60 FPS toggle)
+        {
+            const float avail = ImGui::GetContentRegionAvail().x;
+            const float combo_w = 235.0f * scale;
+            const float left_w = std::max(120.0f * scale, avail - combo_w - 16.0f * scale);
+            float row_y = ImGui::GetCursorPosY();
+            echo_ui::draw_setting_label_col(
+                "FPS Limit",
+                "Controls frame rate limit and VSync present mode. Default 60 FPS forces NVN present interval 1. Values above 60 FPS (90/120/Unlimited) are experimental.",
+                false, g_fonts, left_w, scale);
+            float row_end_y = ImGui::GetCursorPosY();
+            ImGui::SameLine(0.0f, 16.0f * scale);
+            ImGui::SetCursorPosY(row_y + 2.0f * scale);
+            ImGui::SetNextItemWidth(combo_w);
+            int cur_cap = g_fps_cap.load(std::memory_order_relaxed);
+            int cur_idx = 0;
+            for (int i = 0; i < kNumFpsCapPresets; i++) {
+                if (kFpsCapPresets[i].fps == cur_cap) {
+                    cur_idx = i;
+                    break;
+                }
+            }
+            if (ImGui::BeginCombo("##m_fps_cap", kFpsCapPresets[cur_idx].label)) {
+                for (int i = 0; i < kNumFpsCapPresets; i++) {
+                    bool selected = (i == cur_idx);
+                    if (ImGui::Selectable(kFpsCapPresets[i].label, selected)) {
+                        int new_cap = kFpsCapPresets[i].fps;
+                        g_fps_cap.store(new_cap, std::memory_order_release);
+                        set_flag_file("60fps", new_cap == 60 || new_cap > 60 || new_cap < 0);
+                        save_settings();
+                    }
+                    if (selected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetCursorPosY(std::max(row_end_y, ImGui::GetCursorPosY()) + 4.0f * scale);
+            ImGui::Separator();
+            ImGui::Dummy(ImVec2(0, 4.0f * scale));
         }
 
         bool fsr_always = flag_exists("fsr_siempre");
@@ -940,6 +1041,41 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
+
+        ImGui::Dummy(ImVec2(0, 12.0f * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
+        ImGui::BeginChild("##card_controller", ImVec2(0, 0),
+                          ImGuiChildFlags_Border | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_NavFlattened);
+        draw_section_label("CONTROLLER", scale);
+        {
+            const float avail = ImGui::GetContentRegionAvail().x;
+            const float combo_w = 235.0f * scale;
+            const float left_w = std::max(120.0f * scale, avail - combo_w - 16.0f * scale);
+            float row_y = ImGui::GetCursorPosY();
+            echo_ui::draw_setting_label_col(
+                "Face Button Layout",
+                "Overrides A/B and X/Y mapping for connected gamepads. Auto detects Nintendo vs Xbox/PC controllers.",
+                false, g_fonts, left_w, scale);
+            float row_end_y = ImGui::GetCursorPosY();
+            ImGui::SameLine(0.0f, 16.0f * scale);
+            ImGui::SetCursorPosY(row_y + 2.0f * scale);
+            ImGui::SetNextItemWidth(combo_w);
+            int cur_layout = std::clamp(g_pad_layout.load(std::memory_order_relaxed), 0, kNumPadLayoutPresets - 1);
+            if (ImGui::BeginCombo("##m_pad_layout", kPadLayoutPresets[cur_layout].label)) {
+                for (int i = 0; i < kNumPadLayoutPresets; i++) {
+                    bool selected = (i == cur_layout);
+                    if (ImGui::Selectable(kPadLayoutPresets[i].label, selected)) {
+                        g_pad_layout.store(kPadLayoutPresets[i].mode, std::memory_order_release);
+                        save_settings();
+                    }
+                    if (selected) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetCursorPosY(std::max(row_end_y, ImGui::GetCursorPosY()));
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
     } else if (g_active_tab == 3) {
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f * scale, 14.0f * scale));
         ImGui::BeginChild("##card_fixes", ImVec2(0, 0),
@@ -972,19 +1108,26 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
             if (GImGui) GImGui->NavCursorVisible = true;
             focus_first_item = false;
         }
-        // Header row with folder path and Refresh button
+        // Header row with folder path, Open Folder, and Refresh buttons
         {
             const float start_x = ImGui::GetCursorPosX();
             const float avail = std::max(200.0f * scale, ImGui::GetContentRegionAvail().x);
+            const float open_w = 112.0f * scale;
             const float ref_w = 96.0f * scale;
+            const float gap = 8.0f * scale;
+            const float btns_w = open_w + gap + ref_w;
             ImGui::SetWindowFontScale(0.88f);
             ImGui::TextColored(echo_ui::kTextMuted, "Folder: %s", echo_fs_mods_dir());
             ImGui::SetWindowFontScale(1.0f);
             ImGui::SameLine();
-            if (avail > ref_w + 40.0f * scale) {
-                ImGui::SetCursorPosX(start_x + avail - ref_w);
+            if (avail > btns_w + 40.0f * scale) {
+                ImGui::SetCursorPosX(start_x + avail - btns_w);
             }
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 5.0f * scale);
+            if (echo_ui::secondary_button("Open Folder", ImVec2(open_w, 30.0f * scale))) {
+                open_host_folder(echo_fs_mods_dir());
+            }
+            ImGui::SameLine(0.0f, gap);
             if (echo_ui::secondary_button("Refresh", ImVec2(ref_w, 30.0f * scale))) {
                 echo_fs_reload_mods();
             }
@@ -1287,17 +1430,330 @@ int echo_menu_vision_xp_rate(void) {
     return g_vision_xp_rate.load(std::memory_order_relaxed);
 }
 
+int echo_menu_fps_cap(void) {
+    load_settings_once();
+    return g_fps_cap.load(std::memory_order_relaxed);
+}
+
+int echo_menu_pad_layout(void) {
+    load_settings_once();
+    return g_pad_layout.load(std::memory_order_relaxed);
+}
+
 }  // extern "C"
 
 namespace nvn::menu {
 
+// Lightweight process/system metrics sampler for the top-right performance overlay (updated every 500 ms).
+struct PerfStats {
+    int fps = 0;
+    float frametime_ms = 0.0f;
+    float cpu_pct = 0.0f;
+    float ram_mb = 0.0f;
+    int gpu_pct = -1;          // -1 = unavailable
+    float vram_used_mb = -1.0f;
+    float vram_total_mb = -1.0f;
+    std::string gpu_name;
+};
+
+#ifndef _WIN32
+bool read_sysfs_u64(const std::string& path, unsigned long long* out) {
+    FILE* f = fopen(path.c_str(), "r");
+    if (!f) return false;
+    bool ok = (fscanf(f, "%llu", out) == 1);
+    fclose(f);
+    return ok;
+}
+
+struct LinuxGpuMonitor {
+    bool initialized = false;
+    std::string amd_dir;  // /sys/class/drm/cardN/device
+    void* nvml = nullptr;
+    void* nvml_dev = nullptr;
+    int (*nvml_util)(void*, void*) = nullptr;
+    int (*nvml_mem)(void*, void*) = nullptr;
+
+    void init() {
+        if (initialized) return;
+        initialized = true;
+
+        // 1. Check AMD amdgpu sysfs (zero overhead)
+        if (DIR* d = opendir("/sys/class/drm")) {
+            while (dirent* ent = readdir(d)) {
+                if (strncmp(ent->d_name, "card", 4) != 0) continue;
+                if (strchr(ent->d_name, '-') != nullptr) continue;  // skip card0-DP-1 etc.
+                std::string dev = std::string("/sys/class/drm/") + ent->d_name + "/device";
+                if (access((dev + "/gpu_busy_percent").c_str(), R_OK) == 0) {
+                    amd_dir = dev;
+                    break;
+                }
+            }
+            closedir(d);
+        }
+        if (!amd_dir.empty()) return;
+
+        // 2. Optional NVIDIA NVML via dlopen (no link-time dependency)
+        nvml = dlopen("libnvidia-ml.so.1", RTLD_LAZY | RTLD_LOCAL);
+        if (!nvml) return;
+        auto nvml_init = reinterpret_cast<int (*)()>(dlsym(nvml, "nvmlInit_v2"));
+        auto nvml_get_handle = reinterpret_cast<int (*)(unsigned int, void**)>(dlsym(nvml, "nvmlDeviceGetHandleByIndex_v2"));
+        nvml_util = reinterpret_cast<int (*)(void*, void*)>(dlsym(nvml, "nvmlDeviceGetUtilizationRates"));
+        nvml_mem = reinterpret_cast<int (*)(void*, void*)>(dlsym(nvml, "nvmlDeviceGetMemoryInfo"));
+        if (!nvml_init || !nvml_get_handle || !nvml_util || !nvml_mem || nvml_init() != 0 ||
+            nvml_get_handle(0, &nvml_dev) != 0) {
+            dlclose(nvml);
+            nvml = nullptr;
+            nvml_dev = nullptr;
+            nvml_util = nullptr;
+            nvml_mem = nullptr;
+        }
+    }
+
+    void sample(PerfStats& stats) {
+        init();
+        if (!amd_dir.empty()) {
+            unsigned long long busy = 0, used = 0, total = 0;
+            if (read_sysfs_u64(amd_dir + "/gpu_busy_percent", &busy)) {
+                stats.gpu_pct = static_cast<int>(std::min<unsigned long long>(busy, 100));
+            }
+            if (read_sysfs_u64(amd_dir + "/mem_info_vram_used", &used) &&
+                read_sysfs_u64(amd_dir + "/mem_info_vram_total", &total) && total > 0) {
+                stats.vram_used_mb = static_cast<float>(used) / (1024.0f * 1024.0f);
+                stats.vram_total_mb = static_cast<float>(total) / (1024.0f * 1024.0f);
+            }
+            return;
+        }
+        if (nvml_dev && nvml_util && nvml_mem) {
+            struct { unsigned int gpu, memory; } util{};
+            struct { unsigned long long total, free, used; } mem{};
+            if (nvml_util(nvml_dev, &util) == 0) {
+                stats.gpu_pct = static_cast<int>(std::min<unsigned int>(util.gpu, 100));
+            }
+            if (nvml_mem(nvml_dev, &mem) == 0 && mem.total > 0) {
+                stats.vram_used_mb = static_cast<float>(mem.used) / (1024.0f * 1024.0f);
+                stats.vram_total_mb = static_cast<float>(mem.total) / (1024.0f * 1024.0f);
+            }
+        }
+    }
+};
+#endif
+
+std::string shorten_gpu_name(const char* raw) {
+    if (!raw || !raw[0]) return "Unknown GPU";
+    std::string s(raw);
+    const char* prefixes[] = {"NVIDIA GeForce ", "AMD Radeon ", "Intel(R) ", "Intel "};
+    for (const char* p : prefixes) {
+        size_t len = strlen(p);
+        if (s.rfind(p, 0) == 0) {
+            s.erase(0, len);
+            break;
+        }
+    }
+    size_t paren = s.find(" (RADV");
+    if (paren != std::string::npos) s.resize(paren);
+    if (s.size() > 24) s.resize(24);
+    return s;
+}
+
+const PerfStats& sample_perf_stats(VkContext* vk_ctx) {
+    static PerfStats stats{};
+    static int64_t last_sample_ms = 0;
+    static int64_t last_fps_ms = 0;
+#ifdef _WIN32
+    static uint64_t prev_sys = 0, prev_proc = 0;
+#else
+    static uint64_t prev_total = 0, prev_proc = 0;
+    static LinuxGpuMonitor gpu_mon{};
+#endif
+
+    if (stats.gpu_name.empty() && vk_ctx && vk_ctx->props.deviceName[0]) {
+        stats.gpu_name = shorten_gpu_name(vk_ctx->props.deviceName);
+    }
+
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+
+    if (now_ms - last_fps_ms >= 200 || last_fps_ms == 0) {
+        last_fps_ms = now_ms;
+        stats.fps = nvn::hud::fps();
+        stats.frametime_ms = nvn::hud::frametime_ms();
+    }
+
+    if (now_ms - last_sample_ms >= 500 || last_sample_ms == 0) {
+        last_sample_ms = now_ms;
+#ifdef _WIN32
+        FILETIME ft_idle{}, ft_kern{}, ft_user{};
+        FILETIME pt_create{}, pt_exit{}, pt_kern{}, pt_user{};
+        if (GetSystemTimes(&ft_idle, &ft_kern, &ft_user) &&
+            GetProcessTimes(GetCurrentProcess(), &pt_create, &pt_exit, &pt_kern, &pt_user)) {
+            auto to_u64 = [](const FILETIME& ft) {
+                return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+            };
+            uint64_t sys = to_u64(ft_kern) + to_u64(ft_user);
+            uint64_t proc = to_u64(pt_kern) + to_u64(pt_user);
+            if (prev_sys > 0 && sys > prev_sys) {
+                stats.cpu_pct = std::clamp(100.0f * static_cast<float>(proc - prev_proc) /
+                                               static_cast<float>(sys - prev_sys),
+                                           0.0f, 100.0f);
+            }
+            prev_sys = sys;
+            prev_proc = proc;
+        }
+        PROCESS_MEMORY_COUNTERS pmc{};
+        if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+            stats.ram_mb = static_cast<float>(pmc.WorkingSetSize) / (1024.0f * 1024.0f);
+        }
+#else
+        uint64_t total = 0;
+        if (FILE* f = fopen("/proc/stat", "r")) {
+            unsigned long long u = 0, n = 0, s = 0, id = 0, io = 0, ir = 0, si = 0, st = 0;
+            if (fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", &u, &n, &s, &id, &io, &ir, &si, &st) >= 4) {
+                total = static_cast<uint64_t>(u + n + s + id + io + ir + si + st);
+            }
+            fclose(f);
+        }
+        uint64_t proc = 0;
+        if (FILE* f = fopen("/proc/self/stat", "r")) {
+            char buf[512];
+            if (fgets(buf, sizeof(buf), f)) {
+                char* rp = strrchr(buf, ')');
+                if (rp) {
+                    unsigned long long ut = 0, st = 0;
+                    int matched = sscanf(rp + 2,
+                                         "%*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %llu %llu",
+                                         &ut, &st);
+                    if (matched == 2) proc = static_cast<uint64_t>(ut + st);
+                }
+            }
+            fclose(f);
+        }
+        if (prev_total > 0 && total > prev_total) {
+            stats.cpu_pct = std::clamp(100.0f * static_cast<float>(proc - prev_proc) /
+                                           static_cast<float>(total - prev_total),
+                                       0.0f, 100.0f);
+        }
+        prev_total = total;
+        prev_proc = proc;
+
+        if (FILE* f = fopen("/proc/self/status", "r")) {
+            char line[256];
+            while (fgets(line, sizeof(line), f)) {
+                unsigned long long kb = 0;
+                if (sscanf(line, "VmRSS: %llu kB", &kb) == 1) {
+                    stats.ram_mb = static_cast<float>(kb) / 1024.0f;
+                    break;
+                }
+            }
+            fclose(f);
+        }
+        gpu_mon.sample(stats);
+#endif
+    }
+    return stats;
+}
+
+void draw_perf_overlay(VkContext* vk_ctx, VkExtent2D extent) {
+    const PerfStats& st = sample_perf_stats(vk_ctx);
+    const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.0f);
+    const float margin = 14.0f * scale;
+
+    ImGui::SetNextWindowPos(ImVec2(static_cast<float>(extent.width) - margin, margin),
+                            ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f * scale);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 8.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.055f, 0.067f, 0.098f, 0.84f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.36f, 0.43f, 0.58f, 0.42f));
+
+    constexpr ImGuiWindowFlags kFlags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+        ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove;
+
+    if (ImGui::Begin("##echo_perf_hud", nullptr, kFlags)) {
+        const ImVec4 fps_col = st.fps >= 55 ? ImVec4(0.34f, 0.88f, 0.48f, 1.0f)
+                             : st.fps >= 29 ? ImVec4(0.95f, 0.78f, 0.28f, 1.0f)
+                                            : ImVec4(0.95f, 0.34f, 0.30f, 1.0f);
+
+        // Top line: big FPS + "FPS" + frametime ms
+        if (g_fonts.bold) ImGui::PushFont(g_fonts.bold);
+        ImGui::SetWindowFontScale(1.22f);
+        ImGui::TextColored(fps_col, "%d", st.fps);
+        ImGui::SetWindowFontScale(1.0f);
+        if (g_fonts.bold) ImGui::PopFont();
+
+        ImGui::SameLine(0.0f, 5.0f * scale);
+        ImGui::SetWindowFontScale(0.84f);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f * scale);
+        ImGui::TextColored(echo_ui::kTextMuted, "FPS");
+        ImGui::SameLine(0.0f, 12.0f * scale);
+        ImGui::TextColored(echo_ui::kText, "%.1f ms", st.frametime_ms);
+        ImGui::SetWindowFontScale(1.0f);
+
+        // Compact live frametime sparkline (last 60 frames)
+        float ft[60] = {};
+        const int n = nvn::hud::copy_frametimes(ft, 60);
+        if (n > 1) {
+            ImGui::Dummy(ImVec2(0.0f, 2.0f * scale));
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.09f, 0.11f, 0.16f, 0.70f));
+            ImGui::PushStyleColor(ImGuiCol_PlotLines, fps_col);
+            ImGui::PlotLines("##ft_plot", ft, n, 0, nullptr, 0.0f, 50.0f, ImVec2(196.0f * scale, 22.0f * scale));
+            ImGui::PopStyleColor(2);
+        }
+
+        // Metrics rows: CPU / RAM, GPU % / VRAM, GPU name
+        ImGui::SetWindowFontScale(0.80f);
+        ImGui::Dummy(ImVec2(0.0f, 2.0f * scale));
+        ImGui::TextColored(echo_ui::kTextMuted, "CPU");
+        ImGui::SameLine(0.0f, 4.0f * scale);
+        ImGui::TextColored(echo_ui::kText, "%.0f%%", st.cpu_pct);
+        ImGui::SameLine(0.0f, 12.0f * scale);
+        ImGui::TextColored(echo_ui::kTextMuted, "RAM");
+        ImGui::SameLine(0.0f, 4.0f * scale);
+        if (st.ram_mb >= 1024.0f) {
+            ImGui::TextColored(echo_ui::kText, "%.1f GB", st.ram_mb / 1024.0f);
+        } else {
+            ImGui::TextColored(echo_ui::kText, "%.0f MB", st.ram_mb);
+        }
+
+        ImGui::TextColored(echo_ui::kTextMuted, "GPU");
+        ImGui::SameLine(0.0f, 4.0f * scale);
+        if (st.gpu_pct >= 0) {
+            ImGui::TextColored(echo_ui::kText, "%d%%", st.gpu_pct);
+        } else {
+            ImGui::TextColored(echo_ui::kTextMuted, "N/A");
+        }
+        ImGui::SameLine(0.0f, 12.0f * scale);
+        ImGui::TextColored(echo_ui::kTextMuted, "VRAM");
+        ImGui::SameLine(0.0f, 4.0f * scale);
+        if (st.vram_used_mb >= 0.0f && st.vram_total_mb > 0.0f) {
+            if (st.vram_total_mb >= 1024.0f) {
+                ImGui::TextColored(echo_ui::kText, "%.1f/%.1f GB",
+                                   st.vram_used_mb / 1024.0f, st.vram_total_mb / 1024.0f);
+            } else {
+                ImGui::TextColored(echo_ui::kText, "%.0f/%.0f MB", st.vram_used_mb, st.vram_total_mb);
+            }
+        } else {
+            ImGui::TextColored(echo_ui::kTextMuted, "N/A");
+        }
+
+        ImGui::TextColored(echo_ui::kTextMuted, "%s", st.gpu_name.c_str());
+        ImGui::SetWindowFontScale(1.0f);
+    }
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
+}
+
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
-    if (!g_open.load(std::memory_order_acquire)) {
+    const bool menu_open = g_open.load(std::memory_order_acquire);
+    const bool show_hud = !flag_exists("sin_fps");
+    if (!menu_open) {
         // Keep queue empty while closed
         std::lock_guard lock(g_event_mu);
         g_pending_events.clear();
-        return;
     }
+    if (!menu_open && !show_hud) return;
 
     load_settings_once();
     VkContext* c = vk();
@@ -1310,14 +1766,16 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     ImageTarget* target = get_target_locked(c->device, image, extent, format);
     if (!target) return;
 
-    // Drain queued SDL events on the render thread
-    std::vector<SDL_Event> events;
-    {
-        std::lock_guard lock(g_event_mu);
-        events.swap(g_pending_events);
-    }
-    for (const SDL_Event& ev : events) {
-        ImGui_ImplSDL2_ProcessEvent(&ev);
+    if (menu_open) {
+        // Drain queued SDL events on the render thread
+        std::vector<SDL_Event> events;
+        {
+            std::lock_guard lock(g_event_mu);
+            events.swap(g_pending_events);
+        }
+        for (const SDL_Event& ev : events) {
+            ImGui_ImplSDL2_ProcessEvent(&ev);
+        }
     }
 
     const float scale = std::clamp(extent.height / 720.0f, 1.0f, 2.0f);
@@ -1330,7 +1788,12 @@ void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat form
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
 
-    draw_menu_ui(win, extent);
+    if (show_hud) {
+        draw_perf_overlay(c, extent);
+    }
+    if (menu_open) {
+        draw_menu_ui(win, extent);
+    }
 
     ImGui::Render();
     ImDrawData* draw_data = ImGui::GetDrawData();

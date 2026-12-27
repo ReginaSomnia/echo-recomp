@@ -99,12 +99,23 @@ static uint64_t g_vsync_evs[16];
 static int g_nvsync_evs = 0;
 static int g_vsync_started = 0;
 
+extern int echo_menu_fps_cap(void);
+
 static void *vsync_thread_fn(void *arg) {
     (void)arg;
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
+    int last_cap = 0;
     for (;;) {
-        next.tv_nsec += 16666667L;
+        int cap = echo_menu_fps_cap();
+        if (cap != last_cap) {
+            last_cap = cap;
+            clock_gettime(CLOCK_MONOTONIC, &next);
+        }
+        long step_ns = (cap > 60) ? (1000000000L / cap)
+                     : (cap < 0)  ? 1000000L
+                                  : 16666667L;
+        next.tv_nsec += step_ns;
         if (next.tv_nsec >= 1000000000L) {
             next.tv_nsec -= 1000000000L;
             next.tv_sec++;

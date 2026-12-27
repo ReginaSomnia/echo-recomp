@@ -401,6 +401,11 @@ public:
         // El contador se apaga con <datos>/sin_fps (en vivo, como siempre) o desde el panel, que pone y quita ese mismo
         // fichero: lo elegido vale también para la próxima vez que se abra el juego.
         if (const bool file = NVN_FLAG("sin_fps"); !flag_seen_ || file != flag_) flag_seen_ = true, flag_ = hidden_ = file;
+#ifndef __ANDROID__
+        // Desktop builds render the crisp top-right ImGui performance overlay in menu.cpp instead of the 44x26 bitmap.
+        (void)cmd; (void)image; (void)extent; (void)format;
+        return;
+#endif
         const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
         gestures(extent, now);
@@ -1126,6 +1131,19 @@ private:
         text((static_cast<int>(kW) - width) / 2, 3, 3, line, color);
     }
 
+public:
+    int current_fps() const { return static_cast<int>(reals_.size() + generated_.size()); }
+    float last_frametime_ms() const { return intervals_.empty() ? 0.0f : static_cast<float>(intervals_.back()); }
+    int copy_frametimes(float* out, int max_count) const {
+        if (!out || max_count <= 0) return 0;
+        const int avail = static_cast<int>(intervals_.size());
+        const int n = std::min(avail, max_count);
+        const int start = avail - n;
+        for (int i = 0; i < n; i++) out[i] = static_cast<float>(intervals_[start + i]);
+        return n;
+    }
+
+private:
     std::vector<Buffer> buffers_, panel_buffers_;
     // Las filas de las APKs publicadas: sus estados cambian en sus hilos (atómicos) y el panel se redibuja con el contador.
     std::atomic<int> report_state_{kIdle}, update_state_{kUnchecked};
@@ -1173,5 +1191,8 @@ void swapchain_usage(uint32_t usage) { g_hud.set_swapchain_usage(usage); }
 void record(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkFormat format) {
     g_hud.record(cmd, image, extent, format);
 }
+int fps() { return g_hud.current_fps(); }
+float frametime_ms() { return g_hud.last_frametime_ms(); }
+int copy_frametimes(float* out, int max_count) { return g_hud.copy_frametimes(out, max_count); }
 
 }  // namespace nvn::hud

@@ -28,6 +28,7 @@
 #include "nnsdk/nvn/nvn.h"
 #include "nnsdk/nvn/objects.h"
 #include "nnsdk/runtime.h"
+#include "../../plat.h"
 
 namespace {
 
@@ -140,6 +141,29 @@ private:
 };
 PresentThread g_present_thread;
 
+bool g_swapchain_uncapped = false;
+
+bool want_uncapped_present() {
+    const int cap = echo_menu_fps_cap();
+    return cap > 60 || cap < 0;
+}
+
+VkPresentModeKHR choose_present_mode(VkPhysicalDevice gpu, VkSurfaceKHR surface, bool uncapped) {
+    if (!uncapped) return VK_PRESENT_MODE_FIFO_KHR;
+    uint32_t count = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &count, nullptr);
+    if (count == 0) return VK_PRESENT_MODE_FIFO_KHR;
+    std::vector<VkPresentModeKHR> modes(count);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &count, modes.data());
+    for (VkPresentModeKHR m : modes) {
+        if (m == VK_PRESENT_MODE_MAILBOX_KHR) return m;
+    }
+    for (VkPresentModeKHR m : modes) {
+        if (m == VK_PRESENT_MODE_IMMEDIATE_KHR) return m;
+    }
+    return VK_PRESENT_MODE_FIFO_KHR;
+}
+
 bool create_swapchain(nvn::Window& w) {
     nvn::VkContext* c = nvn::vk();
     if (!c) return false;
@@ -219,7 +243,9 @@ bool create_swapchain(nvn::Window& w) {
     info.preTransform = transform;
     info.compositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     if (!(caps.supportedCompositeAlpha & info.compositeAlpha)) info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    g_swapchain_uncapped = want_uncapped_present();
+    info.presentMode = choose_present_mode(c->gpu, w.surface, g_swapchain_uncapped);
+    NVN_LOG("swapchain presentMode=%d (uncapped=%d)\n", static_cast<int>(info.presentMode), g_swapchain_uncapped ? 1 : 0);
     info.clipped = VK_TRUE;
     if (VkResult r = vkCreateSwapchainKHR(c->device, &info, nullptr, &w.swapchain); r != VK_SUCCESS) {
         NVN_LOG("vkCreateSwapchainKHR: %s\n", nvn::vk_result_name(r));
@@ -783,6 +809,37 @@ void follow_native_window(nvn::Window& w) {
     state->done.store(serial, std::memory_order_release);
 }
 
+// Final Fantasy Resonance (USA/EU v1.0.1) TAutoConsoleVariable<float> for "t.MaxFPS":
+// 0x7109c29af0 + 0x10 -> IConsoleVariable::AsVariableFloat() (TConsoleVariableData<float>: {game, render}).
+void apply_ue5_max_fps(int fps_cap) {
+    static int last_cap = 0;
+    static float last_written = -1.0f;
+    static bool logged_ok = false;
+    if (fps_cap == 0 && last_cap == 0) return;
+
+    constexpr uintptr_t kMaxFpsCvarDataSlot = 0x7109c29af0ull + 0x10ull;
+    uintptr_t data_ptr = 0;
+    if (!plat_mem_read(reinterpret_cast<const void*>(kMaxFpsCvarDataSlot), &data_ptr, sizeof(data_ptr))) return;
+    if (data_ptr < 0x10000ull || data_ptr >= 0x0000800000000000ull || (data_ptr & 3ull) != 0) return;
+
+    float cur[2] = {};
+    if (!plat_mem_read(reinterpret_cast<const void*>(data_ptr), cur, sizeof(cur))) return;
+
+    const float target = (fps_cap < 0) ? 0.0f : (fps_cap > 0) ? static_cast<float>(fps_cap) : 60.0f;
+    if (fps_cap != last_cap || cur[0] != target || cur[1] != target) {
+        float* vals = reinterpret_cast<float*>(data_ptr);
+        vals[0] = target;
+        vals[1] = target;
+        if (!logged_ok || fps_cap != last_cap) {
+            NVN_LOG("UE5 t.MaxFPS: %.0f -> %.0f (fps_cap=%d)\n", cur[0], target, fps_cap);
+            logged_ok = true;
+        }
+        last_written = target;
+        last_cap = fps_cap;
+    }
+    (void)last_written;
+}
+
 void nvn::present(Window& w, int index) {
     VkContext* c = vk();
     if (!c || index < 0 || index >= static_cast<int>(w.textures.size())) return;
@@ -809,21 +866,27 @@ void nvn::present(Window& w, int index) {
         static clock::time_point next = clock::now();
         static int logged_interval = 0;
         const bool fps60 = NVN_FLAG("60fps");
-        game_max_fps(fps60);
-        const int interval = fps60 ? 1 : std::max(w.present_interval, 1);
+        const int fps_cap = echo_menu_fps_cap();
+        apply_ue5_max_fps(fps_cap);
+        game_max_fps(fps60 || fps_cap > 30 || fps_cap < 0);
+        const int interval = (fps_cap == 30) ? 2 : (fps60 || fps_cap != 0) ? 1 : std::max(w.present_interval, 1);
         set_present_interval(interval);
         dynamic_resolution(interval);
         if (interval != logged_interval) {
             NVN_LOG("ritmo de presentación: intervalo %d%s\n", interval, fps60 ? " (forzado por <datos>/60fps)" : "");
             logged_interval = interval;
         }
-        const auto period = std::chrono::microseconds(16667) * interval;
-        // A intervalo 2 se despierta 2 ms antes (FIFO pone el resto). A 1, en `next`: un frame de menos de 16,7 ms
-        // le cuenta al juego como uno entero y lo aceleraría un poco.
-        const auto early = std::chrono::milliseconds(interval == 1 ? 0 : 2);
-        auto now = clock::now();
-        if (now < next - early) std::this_thread::sleep_until(next - early);
-        next = std::max(next + period, clock::now() + period / 2);
+        if (fps_cap >= 0) {
+            const auto period = (fps_cap > 0)
+                ? std::chrono::microseconds(1000000 / fps_cap)
+                : std::chrono::microseconds(16667) * interval;
+            // A intervalo 2 se despierta 2 ms antes (FIFO pone el resto). A 1, en `next`: un frame de menos de 16,7 ms
+            // le cuenta al juego como uno entero y lo aceleraría un poco.
+            const auto early = std::chrono::milliseconds((fps_cap == 0 && interval != 1) ? 2 : 0);
+            auto now = clock::now();
+            if (now < next - early) std::this_thread::sleep_until(next - early);
+            next = std::max(next + period, clock::now() + period / 2);
+        }
     }
     diag_mark(0);
     if (!w.swapchain) {  // sin ventana (en segundo plano): el juego sigue a su ritmo, sin presentar
@@ -869,6 +932,21 @@ void nvn::present(Window& w, int index) {
             w.images.clear();
             if (!create_swapchain(w)) return;
         }
+    }
+    if (want_uncapped_present() != g_swapchain_uncapped) {
+        g_present_thread.drain();
+        {
+            std::lock_guard queue_lock(nvn::vk_queue_mutex());
+            vkQueueWaitIdle(c->queue);
+        }
+        nvn::touch::reset();
+        nvn::menu::reset();
+        if (w.swapchain) {
+            vkDestroySwapchainKHR(c->device, w.swapchain, nullptr);
+            w.swapchain = VK_NULL_HANDLE;
+        }
+        w.images.clear();
+        if (!create_swapchain(w)) return;
     }
     uint32_t image = 0;
     VkResult r = vkAcquireNextImageKHR(c->device, w.swapchain, UINT64_MAX, slot.acquired, VK_NULL_HANDLE, &image);
