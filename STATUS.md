@@ -1,18 +1,19 @@
 # echo-recomp — STATUS
 
-Atualizado em: 2026-12-25
+Atualizado em: 2026-12-27
 
 ## Visão geral
-Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (USA, Europe) `[0100606026F12000][v65536]`, Switch v1.0.1 (UE5).
+Recompilação estática x86-64 (**Linux & Windows**) de *Final Fantasy Resonance* (USA, Europe) `[0100606026F12000][v65536]`, Switch v1.0.1 (UE5).
 - Diretório do projeto: `/games/ffr-recomp/echo-recomp`
-- Binário host: `build/echo_recomp` (~5,6 MB, zero código do jogo)
-- Biblioteca recompilada: `build/libecho_game.so` (ou `$NIER_DATA/libecho_game.so` no AppImage)
+- Binário host: `build/echo_recomp` (Linux) / `echo_recomp.exe` (Windows, zero código do jogo)
+- Biblioteca recompilada: `build/libecho_game.so` (ou `$NIER_DATA/libecho_game.so` no AppImage) / `echo_game.dll` (Windows)
 - **Regras:**
   - Nunca copiar/commitar arquivos do jogo (`/games/ffr-recomp/game`) no repositório.
   - Sempre commitar alterações concluídas e manter este `STATUS.md` atualizado.
   - **Nunca editar manualmente `generated/*.c` para fixes permanentes** — qualquer correção de jump table/hook/code-gen deve ir em `tools/` (`gen.py`, `fix_jumptables.py`, etc.) para que tanto a build local quanto o AppImage recebam o fix.
 
 ## Estado atual
+- **Suporte multiplataforma:** Linux x86-64 (AppImage) e **Windows x86-64** (`EchoRecomp-v0.6.0-windows-x64.zip`, PR #3 de `ReginaSomnia`), ambos disponíveis no **RecompLauncher**.
 - **Gameplay:** **Capítulo 1 concluído integralmente (incluindo todas as sidequests) sem bugs** no Linux x86-64 (Wayland / X11 + Vulkan).
 - **Jump tables:** **`5.906 / 5.937 (99,5%)`** resolvidas via `tools/fix_jumptables.py` (apenas **31** restantes).
 - **Performance e gráficos:** 60 FPS unlock (`present_interval = 1`), FSR 1 (`EASU + RCAS`, FP16/FP32) com toggle ao vivo `fsr_siempre`, slider `FSR Sharpness` (`fsr_sharpness`), suporte a swapchain `B8G8R8A8_UNORM` (X11/XWayland), pós-tonemap (`rt22` → `rt_ventana`) fiel ao Switch, e controle de resolução interna / supersampling nativo da UE5 (`render_scale`: `Auto`, `75%`–`200%`).
@@ -48,7 +49,9 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (USA, Europe)
 - **QoL — Taxa de encontros aleatórios (`tools/gen.py`, `dispatch.c`, `menu.{h,cpp}`):** hook `rt_hook` em `0x71051ba56c` (`encounter_rate` / `ECHO_ENCOUNTER_RATE`) escalando o decremento de distância de `0%` (desativado) a `300%` em passos de `25%`, validado em jogo.
 - **QoL — Memória de cursor em batalhas (`tools/gen.py`, `dispatch.c`, `menu.{h,cpp}`):** hooks `rt_hook` em `0x71052e1994`, `0x71052e1a60` e `0x71052e1d8c` (`cursor_memory` / `ECHO_CURSOR_MEMORY`) com cache estático `g_cursor_cache` no runtime espelhando `ListIndexMap` por `(unitId, depth, bUseItem, CommandId)` entre batalhas, validado em jogo.
 - **QoL — Multiplicadores de EXP, Gil e Vision XP (`tools/gen.py`, `dispatch.c`, `menu.{h,cpp}`):** hooks `rt_hook` em `GetCurDifficultyExpRate` (`0x710529bd0c`), `GetCurDifficultyMoneyRate` (`0x710529bda0`) e `GetCurDifficultyMRPointRate` (`0x710529be34`) com sliders de `0%` a `300%` (passos de `25%`), env vars `ECHO_{EXP,GIL,VISION_XP}_RATE` e persistência em `echo_settings.ini`, validados em jogo.
-- **Overlay `F1` (`menu.{h,cpp}`, `ui_theme.h`):** abas `Video`, `Audio`, `Gameplay` (encontros aleatórios, memória de cursor, EXP, Gil e Vision XP), `Fixes` e `Mods` (cards separados para `LayeredFS` e `UE4SS (Lua)` via `echo_fs_mod_kind()`), com botão `Restart`, tipografia sans-serif (`Noto Sans` / `Liberation Sans` / `DejaVu Sans`), toggle switches, badges `Restart`, keycaps no rodapé, borda arredondada no `ForegroundDrawList`, troca de aba sincronizada sem flash e `ECHO_VERSION` dinâmico.
+- **Overlay `F1` (`menu.{h,cpp}`, `ui_theme.h`):** abas `Video`, `Audio`, `Gameplay` (encontros aleatórios, memória de cursor, EXP, Gil e Vision XP), `Fixes` e `Mods` (cards separados para `LayeredFS` e `UE4SS (Lua)` via `echo_fs_mod_kind()`), com botão `Restart`, tipografia sans-serif (`Noto Sans` / `Liberation Sans` / `DejaVu Sans`; `Segoe UI` / `Consolas` no Windows), toggle switches de linha inteira (`ImGuiButtonFlags_EnableNav`), badges `Restart`, keycaps no rodapé (`L/R Tabs`, `B Close`), borda arredondada no `ForegroundDrawList`, troca de aba sincronizada sem flash, **navegação completa por controle** portado de `crystal-engine` (`L1/R1` abas, `B` fecha, foco sempre no painel da direita, ajuste direto em sliders com D-Pad/analógico esquerdo, `NavFlattened` nos cards, transição fluida para o rodapé) e `ECHO_VERSION` dinâmico.
+- **Build nativa Windows x86-64 (`PR #3`):** camada de plataforma (`plat.h`, `plat_posix.c`, `plat_win.c`), compatibilidade POSIX (`runtime/src/compat/win/`), crash handler Windows (`crash_win.c` + `crash.log`), launcher sem bash (`launcher_win.cpp` com Zig `0.17.0` portátil verificado por SHA-256 + Python `3.14` embed com `unicorn`/`capstone`), fixes 64-bit (`strtoll`/`strtoull`/`atoll` e `ftello`/`fseeko` com `_Static_assert(sizeof(off_t) == 8)`), fix do deadlock de fullscreen/resize no `F1` (`hle_vi_request_*`), testes automatizados (`plat_test`, `hle_test`, `hle_libc_test`, `hle_fs_test`, `launcher_build_test`) e empacotamento `.zip` via `tools/windows/package.sh` + CI (`release.yml`).
+- **Sync F1 ↔ MogHub (`hle_nn_fs.c`, `ue4ss_mini.c`):** `ue4ss_mini.c` respeita `disabled_mods.txt` (PR #3) e, no commit pós-`v0.6.0` (`e393f7a`), `enabled.txt` passou a ser a **única fonte de verdade** para mods UE4SS Lua (`kind == 1 || kind == 2`), com leitura ao vivo em `echo_fs_mod_enabled()` e escrita restrita a LayeredFS em `disabled_mods.txt`.
 - **Launcher UX e ícone de janela (`launcher.cpp`, `ui_theme.h`, `hle_nn_vi.c`, `CMakeLists.txt`):** emblema geométrico de cristal/eco dourado, badge de versão dinâmica via `git describe --tags --abbrev=0`, hierarquia `PLAY NOW` primário / `Rebuild Game` secundário quando já compilado, labels padronizados (`Browse...`), escala responsiva em janela maximizada, `Window Resolution` desabilitado contextualmente em fullscreen e ícone procedural 64×64 RGBA via `SDL_SetWindowIcon`.
 
 ### Histórico de releases
@@ -56,11 +59,20 @@ Recompilação estática x86-64 Linux de *Final Fantasy Resonance* (USA, Europe)
 - `v0.2.0` – `v0.2.8`: mapa-múndi, árvores, espuma, build incremental, Wayland/X11, CI `clang-19`, fallback LZ4, caminhos com espaço, Zig portátil, `parse_ubfm_bound()`, fix `mv -f` no sync.
 - `v0.3.0` – `v0.3.4`: fix `DepthReplacing` exato (listras/piscar), plantas de Grandport, preservação de `LD_LIBRARY_PATH`, tiles/ilhas de Felicitas/Mitra (`partial_dst`).
 - `v0.4.0`: Capítulo 1 + sidequests sem bugs, jump tables 99,5%, pós-tonemap fiel ao Switch, resolução interna / supersampling (`render_scale`), FSR 1 (`fsr_siempre`, slider `FSR Sharpness`, `B8G8R8A8_UNORM`), menu `F1` repaginado no estilo `LASRecomp` com botão `Restart`, licença `GPL-3.0-or-later` e limpeza de logs temporários.
-- `v0.4.1` → `main` (`e20c8c1`): runtime genérico **mini-UE4SS (LuaJIT 2.1)** com ativação *lazy* por padrão, suporte completo ao **MogHub** e plugins, vibração via `SDL_GameControllerRumble`, `DataTable` APIs, `TArray` realloc, validação `GUObjectArray` e shims genéricos LuaJIT/Linux.
+- `v0.4.1` → `v0.5.0`: runtime genérico **mini-UE4SS (LuaJIT 2.1)** com ativação *lazy* por padrão, suporte completo ao **MogHub** e plugins, vibração via `SDL_GameControllerRumble`, `DataTable` APIs, `TArray` realloc, validação `GUObjectArray`, validação de Build ID NSO0 e shims genéricos LuaJIT/Linux.
+- `v0.6.0` (`b1d7bc6`): suporte nativo **Windows x86-64** (PR #3, `ReginaSomnia`), **navegação aprimorada por controle no menu `F1`** (portado de `crystal-engine`), sync inicial `enabled.txt` ao alternar mods UE4SS no `F1`, detecção de Linux e Windows no RecompLauncher.
+- Pós-`v0.6.0` (`e393f7a`, local na `main`): `enabled.txt` como fonte única de verdade bidirecional para mods UE4SS Lua (F1 ↔ MogHub).
 
 ## Pendências / Próximos passos
-1. **Jump tables restantes (31 / 5.937):** deixadas para correção pontual (se algum `rt_dispatch: unknown target` ocorrer) ou análise CFG/Unicorn futura.
-2. **Saída nativa `2560x1440` (acima de `1920x1080`):** investigado até `f_7104184270 -> f_7102f1a090 -> FNVNViewport::Resize (f_710244ab50) -> f_71024557d0`. A textura NVN (`flags 0x9`) aceita `2560x1440` sem crash, mas Slate/UI e viewport 3D continuam em `1920x1080` acima de `f_7102f1a090` (deixado para etapa futura).
+1. **CI / Segurança (`release.yml` e docs):**
+   - Criar job final separado (`needs: [appimage-x86_64, windows-x64]`) para publicar a release de uma vez com todos os assets juntos (evitando corrida e atraso de detecção no RecompLauncher).
+   - Passar `${{ github.event.inputs.version }}` via `env:` no job Linux (evitar interpolação direta no shell) e alinhar `softprops/action-gh-release` pinado por SHA nos dois jobs.
+   - Adicionar aviso curto no `README.md` sobre mods Lua (`os.execute`/`io`/`ffi`) e escapar aspas simples no `bash -c` do launcher Linux.
+2. **Notas menores Windows (`PR #3`):** CAS loop em `plat_guest_rand()`, avaliar preservação de alinhamento `> 16` em `plat_aligned_realloc()`, `ue5_ptr_ok()` em `ue4ss_mini.c` e host-path `/<path>` em `hle_nn_fs.c`.
+3. **Plugins próprios do MogHub (`moghub.lua`):** ainda são controlados pelo `config.ini` do próprio MogHub (fora de `enabled.txt`/`disabled_mods.txt`).
+4. **Suporte a formato NUP (opcional):** aceito caso proposto em PR futuro (arquivos já extraídos, sem chaves nem decriptação; extrator `.nsp` + `prod.keys` mantido fora do repositório).
+5. **Jump tables restantes (31 / 5.937):** deixadas para correção pontual (se algum `rt_dispatch: unknown target` ocorrer) ou análise CFG/Unicorn futura.
+6. **Saída nativa `2560x1440` (acima de `1920x1080`):** investigado até `f_7104184270 -> f_7102f1a090 -> FNVNViewport::Resize (f_710244ab50) -> f_71024557d0`. A textura NVN (`flags 0x9`) aceita `2560x1440` sem crash, mas Slate/UI e viewport 3D continuam em `1920x1080` acima de `f_7102f1a090` (deixado para etapa futura).
 
 ## Comandos úteis
 ```bash
