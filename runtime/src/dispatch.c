@@ -2963,6 +2963,11 @@ void rt_dispatch(Cpu *c) {
               (unsigned long long)c->x[30]);
     }
     if (pc == 0x7101472d10ull) {
+        extern volatile int g_pad_pictures_due;
+        if (__builtin_expect(g_pad_pictures_due, 0)) {
+            extern void pad_pictures_on_process_event(Cpu *c);
+            pad_pictures_on_process_event(c);
+        }
         extern volatile int g_ue4ss_hook_active;
         if (g_ue4ss_hook_active) {
             extern int ue4ss_on_process_event(Cpu *c, GuestFn orig_fn);

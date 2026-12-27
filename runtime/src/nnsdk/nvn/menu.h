@@ -27,7 +27,7 @@ int echo_menu_exp_rate(void);
 int echo_menu_gil_rate(void);
 int echo_menu_vision_xp_rate(void);
 int echo_menu_fps_cap(void);
-int echo_menu_pad_layout(void);
+int echo_menu_pad_style(void);
 
 #ifdef __cplusplus
 }  // extern "C"
