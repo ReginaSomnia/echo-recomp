@@ -205,12 +205,25 @@ int echo_fs_mod_kind(int index) {
     return k;
 }
 
+static void sync_ue4ss_enabled_file_locked(const ModEntry *m) {
+    if (m->kind != 1 && m->kind != 2) return;
+    char path[1400];
+    snprintf(path, sizeof path, "%s/%s/enabled.txt", g_mods_dir, m->name);
+    if (m->enabled) {
+        FILE *f = fopen(path, "wb");
+        if (f) fclose(f);
+    } else {
+        remove(path);
+    }
+}
+
 void echo_fs_mod_set_enabled(int index, bool enabled) {
     ensure_mods_loaded();
     pthread_mutex_lock(&g_mods_mu);
     if (index >= 0 && index < g_mod_count) {
         g_mods[index].enabled = enabled;
         save_disabled_mods_locked();
+        sync_ue4ss_enabled_file_locked(&g_mods[index]);
         LOG("[fs] mod '%s' %s\n", g_mods[index].name, enabled ? "enabled" : "disabled");
     }
     pthread_mutex_unlock(&g_mods_mu);
