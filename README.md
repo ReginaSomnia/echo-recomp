@@ -32,6 +32,7 @@
 - **UI & Launcher UX:** Overhauled Dear ImGui launcher and `F1` overlay with shared sans-serif typography (`Noto Sans` / `Liberation Sans` / `DejaVu Sans`), toggle switches, keycap footer hints, crisp modal border, procedural 64×64 RGBA window icon, dynamic git-tag version badge (`ECHO_VERSION`), responsive maximized scaling, borderless fullscreen (`F11` / `Alt+Enter`), window resolution selector (`720p` / `1080p` / `2K` / `4K`), and persistent settings in `$NIER_DATA/echo_settings.ini`.
 - **Mods (LayeredFS + Mini-UE4SS LuaJIT 2.1):** Unified `mods/` folder with automatic separation of **LayeredFS** and **UE4SS (Lua)** mods in the `F1` overlay, built-in **mini-UE4SS** LuaJIT runtime with out-of-the-box **MogHub** support, lazy activation when Lua mods are enabled (`ECHO_UE4SS=0` to disable), and per-mod toggles.
 - **Controller Rumble:** Implemented `nn::hid::SendVibrationValue` via `SDL_GameControllerRumble` for native vibration and force-feedback mods (e.g. MogHub Rumble).
+- **Controller Type:** The game shows the buttons of the controller in use (PlayStation 5, PlayStation 4, Xbox-style or Nintendo, detected when it's plugged in), with the picture sets its own files already have. On PlayStation and Xbox-style controllers the bottom button confirms and the right one cancels, and the game's own **Switch Confirm Button** option flips that. The touchpad press is the Minus button on PlayStation controllers, as the pictures show (Share still works). `F1` → **Gameplay** → **Controller Type** picks one by hand and replaces **Face Button Layout** (`Nintendo` is the behaviour of earlier versions).
 - **Gameplay QoL:** **Gameplay** tab in the `F1` overlay with **Random Encounter Rate** (`0%`–`300%`), **Persistent Battle Cursor Memory** across battles, and **EXP / Gil / Vision XP Rate Multipliers** (`0%`–`300%`).
 - **Language restart:** `nn::oe::ExecuteProgram` restarts cleanly when changing language in-game.
 
@@ -162,7 +163,7 @@ The launcher needs a Python 3.10+ with `unicorn` and `capstone` for the generato
 ### Overlay Tabs (`F1`)
 - **Video:** Borderless fullscreen, Window Resolution (`1280x720`, `1920x1080`, `2560x1440`, `3840x2160`), FPS counter, **Unlock 60 FPS**, **Force Full FSR 1**, **FSR Sharpness** slider, **Internal Resolution** (`Auto`, `75%`–`200%`), and Console Mode (`Docked` / `Handheld`, applies on restart).
 - **Audio:** Master volume slider and mute toggle.
-- **Gameplay:** Random encounter rate (`0%`–`300%`), persistent battle cursor memory across battles, and EXP / Gil / Vision XP rate multipliers (`0%`–`300%`).
+- **Gameplay:** Random encounter rate (`0%`–`300%`), persistent battle cursor memory across battles, and EXP / Gil / Vision XP rate multipliers (`0%`–`300%`). The **Controller** section has **Controller Type** (`Auto`, `Nintendo`, `PlayStation 5`, `PlayStation 4`, `Xbox / PC`).
 - **Fixes:** Toggles for the Character/Esper FragDepth prepass match fix (`sin_bias_fragdepth`) and Fire Explicit LOD 0.0 fix (`sin_fix_fuego_lod`).
 - **Mods:** View, enable/disable, and reload **LayeredFS** and **UE4SS (Lua)** mods separately (with counts and hybrid detection) from `$NIER_DATA/mods/` (default: `~/.local/share/echo-recomp/mods/`).
 - **Footer:** Quick **Restart** and **Close** buttons.
