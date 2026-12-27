@@ -85,7 +85,8 @@ jobs:
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x tools/linux/appimagetool-x86_64.AppImage
           ./tools/linux/appimage.sh "$VERSION"
-          ls -lh build/dist/*.AppImage
+          cp recomplauncher.json build/dist/recomplauncher.json
+          ls -lh build/dist/*.AppImage build/dist/recomplauncher.json
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v7
@@ -93,7 +94,7 @@ jobs:
           name: EchoRecomp-x86_64-AppImage
           path: |
             build/dist/*.AppImage
-            recomplauncher.json
+            build/dist/recomplauncher.json
 
   windows-x64:
     runs-on: windows-2022
