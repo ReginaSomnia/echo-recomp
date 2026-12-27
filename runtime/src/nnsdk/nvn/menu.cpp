@@ -262,6 +262,7 @@ void apply_style(float scale) {
     c[ImGuiCol_ScrollbarGrab] = ImVec4(0.34f, 0.39f, 0.49f, 0.72f);
     c[ImGuiCol_ScrollbarGrabHovered] = echo_ui::kAccentDim;
     c[ImGuiCol_ScrollbarGrabActive] = echo_ui::kAccent;
+    c[ImGuiCol_NavCursor] = ImVec4(0.41f, 0.75f, 1.00f, 0.95f);
 
     s.ScaleAllSizes(scale);
     ImGui::GetIO().FontGlobalScale = g_fonts.font_scale(scale);
@@ -635,7 +636,16 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
     ImGui::BeginChild("##content", ImVec2(w - sidebar_w, body_h), ImGuiChildFlags_AlwaysUseWindowPadding);
     const bool force_focus = g_focus_content_pending.exchange(false, std::memory_order_acq_rel);
     bool focus_first_item = false;
-    if (next_tab != g_active_tab || force_focus) {
+    if (next_tab != g_active_tab) {
+        g_active_tab = next_tab;
+        ImGui::SetScrollY(0.0f);
+        ImGui::SetWindowFocus();
+        g_prev_content_nav_id = 0;
+        g_last_content_nav_id = 0;
+        g_last_content_nav_win = nullptr;
+        g_down_wait = 0;
+        focus_first_item = true;
+    } else if (force_focus) {
         ImGui::SetScrollY(0.0f);
         ImGui::SetWindowFocus();
         g_prev_content_nav_id = 0;
@@ -1141,9 +1151,6 @@ void draw_menu_ui(SDL_Window* win, VkExtent2D extent) {
 
     ImGui::End();
 
-    // Commit tab switch after drawing the full frame so sidebar and content never desync.
-    g_active_tab = next_tab;
-
     // Draw crisp outer frame border over child panels so sidebar/footer never mask rounded corners.
     {
         ImDrawList* fdl = ImGui::GetForegroundDrawList();
@@ -1172,6 +1179,7 @@ void echo_menu_toggle(void) {
     bool next = !prev;
     g_open.store(next, std::memory_order_release);
     if (next) {
+        g_active_tab = 0;
         g_focus_content_pending.store(true, std::memory_order_release);
     }
     if (SDL_Window* win = hle_vi_get_window()) {
