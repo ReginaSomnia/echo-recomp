@@ -5,7 +5,7 @@
 <h1 align="center">Echo Recomp</h1>
 
 <p align="center">
-  Static recompilation runtime and toolchain (<strong>AArch64 → C → x86-64 Linux</strong>) for <em>Final Fantasy Resonance</em> (USA, Europe) <code>[0100606026F12000][v65536]</code>, Switch v1.0.1 (UE5).
+  Static recompilation runtime and toolchain (<strong>AArch64 → C → x86-64 Linux &amp; Windows</strong>) for <em>Final Fantasy Resonance</em> (USA, Europe) <code>[0100606026F12000][v65536]</code>, Switch v1.0.1 (UE5).
 </p>
 
 <p align="center">
@@ -18,7 +18,9 @@
 >
 > **AI Notice:** Parts of this project (code, debugging, tooling, and documentation) were developed with the assistance of AI tools.
 
-## Current Status (`v0.5.0`)
+## Current Status (`v0.6.0`)
+
+- **Windows x86-64 support (new in `v0.6.0`):** Native Windows 10/11 build packaged as `EchoRecomp-<version>-windows-x64.zip` (MSYS2 CLANG64, bundled Python with `unicorn`/`capstone`, automatic Zig download with SHA-256 verification), platform abstraction layer, 64-bit `long`/`off_t` fixes, F1 fullscreen/resize deadlock fix, and updated CI release workflow.
 
 - **Chapter 1 completed (with all sidequests) with no bugs** on Linux x86-64 (Wayland / X11 + Vulkan).
 - **Audio:** Full 5.1 → stereo SDL2 audio output (`nn::audio::AudioOut`).
